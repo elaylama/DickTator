@@ -1,0 +1,68 @@
+[
+  {
+    "assets": [
+      {
+        "digest": "sha256:1017f503b1670a1b9a49457364e8711a4d6e14a89a0d5a824aa7f018474a1a56",
+        "name": "DickTator.dmg",
+        "size": 38812160,
+        "state": "uploaded"
+      },
+      {
+        "digest": "sha256:7cbf89001a368197e9915d2731334ab1fa818b6d7e17b21131bacfbebd7df54c",
+        "name": "DickTator.dmg.sha256",
+        "size": 80,
+        "state": "uploaded"
+      }
+    ],
+    "body": "**[Скачать DickTator.dmg · Download DickTator.dmg](https://github.com/elaylama/DickTator/releases/download/v0.2/DickTator.dmg)** · [SHA-256](https://github.com/elaylama/DickTator/releases/download/v0.2/DickTator.dmg.sha256)\n\nmacOS 14+ · Apple silicon · 37 MiB · v0.2 (4)\n\n### Русский\n\nБыстрая диктовка на русском и английском. Приложение работает на Mac без интернета, не сохраняет аудиозаписи и не требует аккаунта. На M4 Pro медиана до первого черновика в [синтетическом тесте](https://github.com/elaylama/DickTator/blob/v0.2/TESTING.md#распознавание) составила 0,56 секунды.\n\n1. Скачай DMG и файл SHA-256. Проверь контрольную сумму командой ниже.\n2. Открой образ, перетащи DickTator в «Программы» и запусти оттуда.\n3. Разреши микрофон и универсальный доступ. Поставь курсор в поле ввода, зажми правый **⌥ Option**, продиктуй фразу и отпусти. **Esc** отменяет запись.\n\nУ этой версии локальная подпись ad hoc без Developer ID и нотариализации Apple. Если macOS не может проверить разработчика, открой [инструкцию по установке и разрешениям](https://github.com/elaylama/DickTator/blob/v0.2/README.md#установка).\n\n### English\n\nFast Russian and English dictation that runs offline on your Mac without an account or saved audio. The median time to the first draft was 0.56 seconds on an M4 Pro in a [synthetic benchmark](https://github.com/elaylama/DickTator/blob/v0.2/TESTING.md#распознавание).\n\n1. Download the DMG and its SHA-256 file. Verify the checksum using the command below.\n2. Open the image, drag DickTator into Applications and launch it from there.\n3. Allow microphone and Accessibility access. The interface is in Russian. Choose **Язык → Английский** from the menu bar microphone for English dictation. Click a text field, hold **right ⌥ Option**, speak and release. Press **Esc** to cancel.\n\nThis build uses an ad hoc signature without Developer ID or Apple notarization. If macOS cannot verify the developer, see the [installation and permissions guide](https://github.com/elaylama/DickTator/blob/v0.2/README.en.md#installation).\n\n### SHA-256\n\n```sh\ncd ~/Downloads && shasum -a 256 -c DickTator.dmg.sha256\n```\n\n```text\n1017f503b1670a1b9a49457364e8711a4d6e14a89a0d5a824aa7f018474a1a56  DickTator.dmg\n```\n\n[Apache-2.0](https://github.com/elaylama/DickTator/blob/v0.2/LICENSE) · [Telegram Messenger TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) · [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) · [Credits](https://github.com/elaylama/DickTator/blob/v0.2/Resources/Licenses/NOTICE.txt)\n",
+    "id": 504507714,
+    "name": "DickTator 0.2",
+    "prerelease": false,
+    "published_at": "2026-12-30T20:57:25Z",
+    "tag_name": "v0.2"
+  },
+  {
+    "assets": [
+      {
+        "digest": "sha256:ab0be77e6e6f4e32cb175bc3d57badc89ccc32e01b26926ec36650632538ed8c",
+        "name": "DickTator.dmg",
+        "size": 38859264,
+        "state": "uploaded"
+      },
+      {
+        "digest": "sha256:eb2478cbb6806768b9e2e53cb803b68564453c5fd512051a4240988079397d71",
+        "name": "DickTator.dmg.sha256",
+        "size": 80,
+        "state": "uploaded"
+      }
+    ],
+    "body": "**[Скачать DickTator 0.3 · Download DickTator 0.3](https://github.com/elaylama/DickTator/releases/download/v0.3/DickTator.dmg)** · [SHA-256](https://github.com/elaylama/DickTator/releases/download/v0.3/DickTator.dmg.sha256)\n\nmacOS 14+ · Apple silicon · 37 MiB · 0.3 (5)\n\n## Русский\n\nВ меню появился пункт **«Проверить обновления…»**. Диктовка работает офлайн. Для проверки и скачивания DickTator обращается к GitHub только по твоей команде.\n\n**Переход с 0.2.** Один раз скачай образ по ссылке выше, заверши DickTator, открой DMG и перетащи приложение в «Программы». Подтверди замену и снова запусти DickTator.\n\n**Следующее обновление.** Нажми на микрофон в строке меню → «Проверить обновления…» → «Скачать DMG». Приложение покажет прогресс и проверит размер и SHA-256. Нажми «Открыть DMG и выйти» и подтверди замену в Finder. Загрузку можно отменить.\n\nУ сборки локальная подпись ad hoc без Developer ID и нотариализации Apple. macOS может повторно запросить разрешения. [Инструкция на русском](https://github.com/elaylama/DickTator/blob/v0.3/README.md#установка).\n\n## English\n\nThe menu bar now includes **Проверить обновления…** (Check for updates). Dictation works offline. DickTator contacts GitHub only when you request an update check or download.\n\n**Upgrading from 0.2.** Download this disk image manually once. Quit DickTator, open the DMG and drag the app to Applications. Confirm replacement and relaunch.\n\n**Future updates.** Click the menu bar microphone, choose **Проверить обновления…** and click **Скачать DMG** (Download DMG). The app shows progress and verifies the size and SHA-256. Click **Открыть DMG и выйти** (Open DMG and quit), then confirm replacement in Finder. You can cancel the download.\n\nThis build uses an ad hoc signature without Developer ID or Apple notarization. macOS may request permissions again. [English installation guide](https://github.com/elaylama/DickTator/blob/v0.3/README.en.md#installation).\n\n### SHA-256\n\n```sh\ncd ~/Downloads && shasum -a 256 -c DickTator.dmg.sha256\n```\n\n```text\nab0be77e6e6f4e32cb175bc3d57badc89ccc32e01b26926ec36650632538ed8c  DickTator.dmg\n```\n\n[Changes since 0.2](https://github.com/elaylama/DickTator/compare/v0.2...v0.3) · [Apache-2.0](https://github.com/elaylama/DickTator/blob/v0.3/LICENSE) · [Telegram Messenger TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) · [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr)\n",
+    "id": 504530560,
+    "name": "DickTator 0.3",
+    "prerelease": false,
+    "published_at": "2026-12-30T21:18:26Z",
+    "tag_name": "v0.3"
+  },
+  {
+    "assets": [
+      {
+        "digest": "sha256:49e43dbbfa05fedb4efc2e600a5810f272f33084fb51147f6b6dae60047a91c6",
+        "name": "DickTator.dmg",
+        "size": 38885888,
+        "state": "uploaded"
+      },
+      {
+        "digest": "sha256:a565c9201081f76c278ba640e93d57a7f10c14dec68cdc22bdfc760b883b6e5f",
+        "name": "DickTator.dmg.sha256",
+        "size": 80,
+        "state": "uploaded"
+      }
+    ],
+    "body": "**[Скачать для Mac / Download for Mac](https://github.com/elaylama/DickTator/releases/download/v0.4/DickTator.dmg)** · [SHA-256](https://github.com/elaylama/DickTator/releases/download/v0.4/DickTator.dmg.sha256)\n\nmacOS 14+ · Apple silicon (M1 и новее / M1 or later) · 0.4 (6)\n\n## Русский\n\n- В окне **«Проверить диктовку…»** можно переключать RU и EN, выбирать клавишу и микрофон. При блокировке Mac тестовое поле очищается.\n- Хочешь проверить фразу перед вставкой? Выключи **«Вставлять автоматически»**. Нажми **«Скопировать»** на баннере в течение 30 секунд и вставь текст вручную.\n- DickTator подскажет, если не услышал речь или выбранный микрофон отключён. Распознавание по-прежнему работает на Mac без интернета.\n\n**Как обновиться с 0.3.** Нажми микрофон в строке меню → **«Проверить обновления…»** → **«Скачать DMG»** → **«Открыть DMG и выйти»**. Перетащи DickTator в «Программы», подтверди замену и снова запусти приложение. macOS может повторно запросить разрешения.\n\nПриложение подписано локально (ad hoc), без Developer ID и нотариализации Apple. [Установка и разрешения](https://github.com/elaylama/DickTator/blob/v0.4/README.md#установка)\n\n## English\n\n- Choose **Проверить диктовку…** (Test dictation) to switch between Russian and English, choose a shortcut and select a microphone. Locking your Mac clears the test field.\n- To review a phrase first, turn off **Вставлять автоматически** (Insert automatically). Click **Скопировать** (Copy) on the banner within 30 seconds, then paste manually.\n- DickTator now tells you when it detects no speech or your selected microphone is disconnected. Speech recognition still runs offline on your Mac.\n\n**Updating from 0.3.** Click the menu bar microphone → **Проверить обновления…** (Check for updates) → **Скачать DMG** (Download DMG) → **Открыть DMG и выйти** (Open DMG and quit). Drag DickTator into Applications, confirm replacement and reopen the app. macOS may ask for permissions again.\n\nThis build uses an ad hoc signature and has no Apple Developer ID or notarization. [Installation and permissions](https://github.com/elaylama/DickTator/blob/v0.4/README.en.md#installation)\n\nСпасибо [@PCDCK](https://github.com/PCDCK) за вклад в [#3](https://github.com/elaylama/DickTator/pull/3) · [Изменения / Full changelog](https://github.com/elaylama/DickTator/compare/v0.3...v0.4)\n",
+    "id": 505164843,
+    "name": "DickTator 0.4 для macOS",
+    "prerelease": false,
+    "published_at": "2026-12-31T09:40:18Z",
+    "tag_name": "v0.4"
+  }
+]
