@@ -4,7 +4,7 @@
 
 ## Windows x64
 
-Для сборки на Windows x64 установи PowerShell 7, Rust через rustup и Visual Studio Build Tools с компонентами «Разработка классических приложений на C++» и Windows SDK. Команды ниже выполняются в PowerShell из корня проекта. Для первой сборки нужен интернет. Версии библиотек зафиксированы в [Cargo.lock](Windows/Cargo.lock), ревизия и SHA-256 моделей в [Models.lock](Resources/Models.lock).
+Для сборки на Windows x64 установи PowerShell 7, Rust через rustup и Visual Studio Build Tools с компонентами «Разработка классических приложений на C++» и Windows SDK. Команды ниже выполняются в PowerShell из корня проекта. Для первой сборки нужен интернет. Версии библиотек зафиксированы в [Cargo.lock](Windows/Cargo.lock), ревизия и SHA-256 весов распознавания в [Models.lock](Resources/Models.lock), файлы перевода в [Translations.lock](Resources/Translations.lock).
 
 On Windows x64, install PowerShell 7, rustup and Visual Studio Build Tools with Desktop development with C++ and a Windows SDK. Run these commands at the repository root. Only the initial dependency and model downloads require internet access.
 
@@ -16,9 +16,9 @@ cargo fmt --manifest-path Windows/Cargo.toml --check
 cargo clippy --manifest-path Windows/Cargo.toml --release --locked --all-targets --no-deps -- -D warnings
 ```
 
-`./Windows/Build.ps1 -PrepareOnly` только загружает и проверяет модели. Полная сборка запускает тесты, проверяет обе модели на тишине и кладёт ZIP с контрольной суммой в `.build/windows`. Для скачанного архива укажи путь к нему в `$zip` и положи файл `.sha256` рядом.
+`./Windows/Build.ps1 -PrepareOnly` только загружает и проверяет модели. Полная сборка запускает тесты, проверяет распознавание на тишине и перевод в обе стороны и кладёт ZIP с контрольной суммой в `.build/windows`. Для скачанного архива укажи путь к нему в `$zip` и положи файл `.sha256` рядом.
 
-Use `-PrepareOnly` to prepare the models. The full build runs release tests, checks both languages on silence and produces the ZIP and checksum. To verify a download, point `$zip` at the archive and keep the checksum file alongside it.
+Use `-PrepareOnly` to prepare the models. The full build runs release tests, checks speech on silence and translates in both directions and produces the ZIP and checksum. To verify a download, point `$zip` at the archive and keep the checksum file alongside it.
 
 ```powershell
 $zip = ".build/windows/DickTator-windows-x64.zip"
@@ -34,7 +34,7 @@ if ($test.ExitCode -ne 0) { throw "Self-test failed" }
 
 ## Сборка на Mac
 
-Нужны macOS 14 или новее на Apple silicon, Xcode с инструментами командной строки, Swift 5.10+ и Rust 1.101.0 с поддержкой edition 2024 и цели `aarch64-apple-darwin`. Работай в нативном терминале. Проверь, что доступны `swift` и `cargo`.
+Приложение рассчитано на macOS 14+ и Apple silicon. Для сборки используй Xcode с macOS 26 SDK и инструментами командной строки, Swift 6 и Rust 1.101.0 с поддержкой edition 2024 и цели `aarch64-apple-darwin`. Работай в нативном терминале. Проверь, что доступны `swift` и `cargo`.
 
 ```sh
 git clone https://github.com/elaylama/DickTator.git
@@ -43,7 +43,21 @@ cd DickTator
 open ./DickTator.app
 ```
 
-Скрипт соберёт общее ядро из `Shared`, загрузит две модели из закреплённой ревизии Telegram Messenger, проверит SHA-256 и соберёт локально подписанный пакет. Архивы кешируются в `Vendor/Models`. Чтобы открыть проект в Xcode, сначала выполни `./Scripts/prepare.sh`, затем открой [Package.swift](Package.swift). Перед заменой локальной копии заверши приложение через меню.
+Скрипт соберёт общее ядро из `Shared`, загрузит модели распознавания и VAD Telegram Messenger, шесть архивов Firefox Translations для RU ⇄ EN, проверит SHA-256 и соберёт локально подписанный пакет. Архивы кешируются в `Vendor/Models`. Чтобы открыть проект в Xcode, сначала выполни `./Scripts/prepare.sh`, затем открой [Package.swift](Package.swift). Перед заменой локальной копии заверши приложение через меню.
+
+### Общее ядро
+
+Выполни из корня проекта после `./Scripts/prepare.sh`. Проверки с `--include-ignored` здесь относятся только к общему ядру. В клиенте Windows отдельные тесты используют настоящие звуковые устройства.
+
+```sh
+cargo fmt --manifest-path Shared/Cargo.toml --check
+cargo test --manifest-path Shared/Cargo.toml --all-features --release --locked --offline -- --include-ignored
+cargo clippy --manifest-path Shared/Cargo.toml --all-targets --all-features --locked --offline --no-deps -- -D warnings
+swift test -c release
+./Scripts/check-ui.sh
+```
+
+Для проверки со звуком без микрофона используй [синтетические примеры](TESTING.md#проверка-студии). При изменении зависимостей синхронизируй оба `Cargo.lock` и выполни `python3 Scripts/rust-notices.py`. Сверь лицензии с поставляемыми файлами. Модели, сгенерированные WAV и результаты проверок остаются вне Git.
 
 ## Изменения
 
@@ -79,7 +93,9 @@ git ls-remote --refs --heads --tags https://gitverse.ru/elay/DickTator.git | sor
 
 ## Выпуск
 
-Следующие инструкции относятся к стабильным версиям для macOS.
+Проверь номера выпуска командой `python3 Scripts/check-version.py`. Для предварительного выпуска укажи версию в `Windows/Cargo.toml`, `Shared/Cargo.toml`, файлах блокировки, ресурсах Windows, `Resources/Info.plist`, NOTICE и инструкциях. Для macOS номер preview хранится отдельно в `DickTatorPreview`. Используй один проверенный коммит для двух платформ и один тег вида `v0.5.0-preview.1`. В черновик GitHub Release добавь оба файла Windows из `.build/windows` и оба файла macOS из `.build/release-package`. Перед публикацией проверь контрольные суммы и установи флаг pre-release. Обозначь статус подписи каждой сборки. Не заменяй уже опубликованные файлы под тем же тегом.
+
+Для стабильной версии удали `DickTatorPreview` из Info.plist, убери суффикс preview из версии и проверь правила обновления на Mac.
 
 Для каждого стабильного выпуска увеличивай CFBundleShortVersionString и CFBundleVersion в Resources/Info.plist. Обновляй NOTICE и обе инструкции. Тег должен совпадать с короткой версией с префиксом v, например v0.3 или v0.3.1. Сначала загрузи оба файла в черновик, затем опубликуй его как последний стабильный релиз. Проверь digest SHA-256 и размер DMG в GitHub API и выполни [проверку обновления](TESTING.md#проверка-обновлений). Для проверки в приложении нужен новый номер версии и полноценный релиз. Переиздание того же тега и отдельный коммит в main не подходят.
 
@@ -89,7 +105,9 @@ git ls-remote --refs --heads --tags https://gitverse.ru/elay/DickTator.git | sor
 
 See [Windows x64](#windows-x64) above for the Windows build and verification steps.
 
-Use a native Apple silicon shell on macOS 14 or newer with Xcode, its command-line tools, Swift 5.10+ and Rust 1.101.0 supporting edition 2024 and the `aarch64-apple-darwin` target. The build commands at the top download and verify pinned models, cache them in `Vendor/Models` and create a locally signed app. Quit the app before replacing it. For Xcode, run `./Scripts/prepare.sh` before opening [Package.swift](Package.swift).
+The app runs on Apple silicon with macOS 14 or newer. Build in a native shell with Xcode, the macOS 26 SDK, command-line tools, Swift 6 and Rust 1.101.0 supporting edition 2024 and the `aarch64-apple-darwin` target. The [Mac build](#сборка-на-mac) verifies pinned speech, VAD and translation models, caches them in `Vendor/Models` and creates a locally signed app. Quit the app before replacing it. For Xcode, run `./Scripts/prepare.sh` before opening [Package.swift](Package.swift).
+
+Follow [the shared core checks](#общее-ядро) after preparing assets. On macOS, `./Scripts/check-speech.sh` adds local synthetic voices, optional multitrack import checks with FFmpeg, native UI checks and a three-source recording. Keep both Cargo lockfiles and `python3 Scripts/rust-notices.py` output in sync when changing dependencies.
 
 Submit changes on [GitHub](https://github.com/elaylama/DickTator/pulls). [GitVerse CI](https://gitverse.ru/elay/DickTator/cicd) pulls all public branches and tags at minute 38 of every hour. You can also run the [workflow](.gitverse/workflows/github-sync.yml) manually on `main`. It checks the resulting commit IDs, keeps GitVerse-only refs and rejects the entire push on a history or tag conflict. Compare both remotes with the commands above before retrying. Pull requests, discussions and in-app update checks stay on GitHub.
 
@@ -101,7 +119,9 @@ Start a branch from current `main`, using a fork for external contributions. Sub
 
 Use synthetic data and blank test documents. Exclude recordings, messages, personal paths, signing credentials and logs. Check the author and committer addresses before pushing. Use GitHub noreply for privacy.
 
-For a macOS release, use a clean checkout of the merged commit on `main` and Python 3 with venv. Cargo trims paths in Rust diagnostics for DMG builds. Packaging stops if the executable contains the build directory or home directory. The script builds a separate copy, verifies the image, signature, contents and Applications link, then writes both assets to `.build/release-package`. Tag the tested commit, upload `DickTator.dmg` and `DickTator.dmg.sha256` to GitHub Releases and verify a fresh download. Keep both names stable for the README links.
+For a preview, use the same tested commit for the Windows ZIP, Mac DMG and both checksum files. Mark the release as a prerelease and describe signing status. Keep the numeric preview identifier in `DickTatorPreview` until the stable build.
+
+Run `python3 Scripts/check-version.py` to check both clients before packaging. For a macOS release, use a clean checkout of the merged commit on `main` and Python 3 with venv. Cargo trims paths in Rust diagnostics for DMG builds. Packaging stops if the executable contains the build directory or home directory. The script builds a separate copy, verifies the image, signature, contents and Applications link, then writes both assets to `.build/release-package`. Tag the tested commit, upload `DickTator.dmg` and `DickTator.dmg.sha256` to GitHub Releases and verify a fresh download. Keep both names stable for the README links.
 
 Increment CFBundleShortVersionString and CFBundleVersion for every stable release. Use the short version with a v prefix as the Git tag, for example v0.3.1. Upload both assets before publishing the latest stable release. Check GitHub’s SHA-256 digest and size against the DMG and run the [update test](TESTING.md#проверка-обновлений). Commits and reusing a tag do not trigger updates.
 

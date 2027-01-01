@@ -1,5 +1,6 @@
 //! Matrix kernels. Float: the micro-kernel is explicit NEON on aarch64; elsewhere it is written so LLVM
 //! auto-vectorizes it (SIMD128 on wasm, SSE on x86-64). Integer weights (`Quant`): see below.
+//! DickTator modified the loader to pack contiguous integer rows directly from TZF.
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -1556,6 +1557,10 @@ enum Lay {
 }
 
 impl Lay {
+    fn current() -> Self {
+        if path() == Path::Dot { Lay::Dot4 } else { Lay::Pair }
+    }
+
     /// Outputs per panel.
     fn width(self) -> usize {
         8
@@ -1583,12 +1588,62 @@ impl Quant {
     /// From codes (int8 values, or int4 in -8..=7) and the scale of each (row, group); `group` divides k and is a
     /// multiple of 16.
     pub fn new(n: usize, k: usize, group: usize, int4: bool, code: impl Fn(usize, usize) -> i8, scale: impl Fn(usize, usize) -> f32) -> Quant {
-        let lay = if path() == Path::Dot { Lay::Dot4 } else { Lay::Pair };
-        Quant::with_layout(n, k, group, int4, lay, code, scale)
+        Quant::with_layout(n, k, group, int4, Lay::current(), code, scale)
     }
 
-    /// `lay`: the layout of the path that will multiply it.
+    /// Unpermuted, unpadded TZF rows with one scale per group.
+    pub fn from_tzf(n: usize, k: usize, group: usize, int4: bool, raw: &[u8], scales: &[f32]) -> Quant {
+        Self::from_tzf_layout(n, k, group, int4, Lay::current(), raw, scales)
+    }
+
+    fn from_tzf_layout(n: usize, k: usize, group: usize, int4: bool, lay: Lay, raw: &[u8], scales: &[f32]) -> Quant {
+        // A row contributes W adjacent bytes to each block of 8 outputs. In the 4-bit case
+        // TZF puts consecutive codes in each byte, but the kernels pair codes W apart.
+        fn row<const W: usize>(panel: &mut [u8], o: usize, src: &[u8], int4: bool) {
+            for (block, codes) in panel.chunks_exact_mut(8 * W).zip(src.chunks_exact(W)) {
+                let dst = &mut block[o * W..(o + 1) * W];
+                if int4 {
+                    for i in 0..W / 2 {
+                        let (lo, hi) = (codes[i], codes[i + W / 2]);
+                        // Convert both offset-by-8 codes to signed nibbles at once.
+                        dst[2 * i] = ((lo & 15) | (hi << 4)) ^ 0x88;
+                        dst[2 * i + 1] = ((lo >> 4) | (hi & 0xf0)) ^ 0x88;
+                    }
+                } else {
+                    dst.copy_from_slice(codes);
+                }
+            }
+        }
+        let bytes = k / if int4 { 2 } else { 1 };
+        let fill = |j, o, panel: &mut [u8]| {
+            let src = &raw[j * bytes..(j + 1) * bytes];
+            match lay {
+                Lay::Pair => row::<8>(panel, o, src, int4),
+                Lay::Dot4 => row::<4>(panel, o, src, int4),
+            }
+        };
+        Self::pack(n, k, group, int4, lay, fill, |j, c| scales[j * (k / group) + c])
+    }
+
+    /// Arbitrary code order, e.g. permuted convolution taps.
     fn with_layout(n: usize, k: usize, group: usize, int4: bool, lay: Lay, code: impl Fn(usize, usize) -> i8, scale: impl Fn(usize, usize) -> f32) -> Quant {
+        let fill = |j, o, panel: &mut [u8]| {
+            for kk in 0..k {
+                let v = code(j, kk);
+                let (b, hi) = place(lay, int4, o, kk);
+                if int4 {
+                    debug_assert!((-8..=7).contains(&v));
+                    let nib = v as u8 & 15;
+                    panel[b] |= if hi { nib << 4 } else { nib };
+                } else {
+                    panel[b] = v as u8;
+                }
+            }
+        };
+        Self::pack(n, k, group, int4, lay, fill, scale)
+    }
+
+    fn pack(n: usize, k: usize, group: usize, int4: bool, lay: Lay, fill: impl Fn(usize, usize, &mut [u8]), scale: impl Fn(usize, usize) -> f32) -> Quant {
         assert!(n > 0 && group > 0 && group % 16 == 0 && k % group == 0);
         let wd = lay.width();
         let pb = k * wd / if int4 { 2 } else { 1 };
@@ -1598,17 +1653,7 @@ impl Quant {
         let mut s = crate::pool::zeros(np * ng * wd);
         for j in 0..n {
             let (jp, o) = (j / wd, j % wd);
-            for kk in 0..k {
-                let v = code(j, kk);
-                let (b, hi) = place(lay, int4, o, kk);
-                if int4 {
-                    debug_assert!((-8..=7).contains(&v));
-                    let nib = v as u8 & 15;
-                    w[jp * pb + b] |= if hi { nib << 4 } else { nib };
-                } else {
-                    w[jp * pb + b] = v as u8;
-                }
-            }
+            fill(j, o, &mut w[jp * pb..(jp + 1) * pb]);
             for c in 0..ng {
                 s[(jp * ng + c) * wd + o] = scale(j, c) / if int4 { 16.0 } else { 1.0 };
             }
@@ -1829,20 +1874,21 @@ impl Quant {
         #[allow(unsafe_code)]
         if path == Path::Mmla && (p1 - p0 == 1 || p1 - p0 == 2) && (2 * p1) <= m && g % 16 == 0 && k % g == 0 {
             let pairs = p1 - p0;
-            let o0 = (2 * p0 - r0) * stride - c0;
             assert!(act.q.len() >= pairs * 2 * k && act.s.len() >= pairs * ng * 4);
             while jp + 2 <= jp1 && (jp + 2) * 8 <= n {
                 let j0 = jp * 8;
+                // DickTator: a column shard can start at row zero and a nonzero c0.
+                let o0 = (2 * p0 - r0) * stride + (j0 - c0);
                 let w0 = &self.w[jp * pb..(jp + 1) * pb];
                 let w1 = &self.w[(jp + 1) * pb..(jp + 2) * pb];
                 let sw0 = &self.s[jp * ng * 8..(jp + 1) * ng * 8];
                 let sw1 = &self.s[(jp + 1) * ng * 8..(jp + 2) * ng * 8];
-                assert!(o0 + j0 + (2 * pairs - 1) * stride + 16 <= out.len());
+                assert!(o0 + (2 * pairs - 1) * stride + 16 <= out.len());
                 assert!(w0.len() >= k * if self.int4 { 4 } else { 8 } && w1.len() >= k * if self.int4 { 4 } else { 8 });
                 assert!(sw0.len() >= ng * 8 && sw1.len() >= ng * 8);
                 // SAFETY: all slices and bounds are asserted above; i8mm is enabled on Path::Mmla.
                 unsafe {
-                    let op = out[o0 + j0..].as_mut_ptr();
+                    let op = out[o0..].as_mut_ptr();
                     let bp = bias[j0..].as_ptr();
                     for pp in 0..pairs {
                         let qa = act.q.as_ptr().add(pp * 2 * k);
@@ -5417,6 +5463,29 @@ mod tests {
     fn rnd(seed: &mut u64) -> f32 {
         *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((*seed >> 33) as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
+    }
+
+    #[test]
+    fn tzf_packing_matches_scalar_bytes_and_scales() {
+        // Exercise both layouts even on CPUs which only select one. Include incomplete
+        // panels, multiple groups, small matrices and widths used by Telegram TinyASR.
+        for (n, k, group) in [(1, 16, 16), (7, 48, 16), (8, 128, 32), (9, 384, 64), (19, 512, 512), (24, 1920, 64)] {
+            let scales: Vec<_> = (0..n * k / group).map(|i| (i as f32 - 4.5) * 0.03125).collect();
+            for int4 in [false, true] {
+                let bytes = n * k / if int4 { 2 } else { 1 };
+                let raw: Vec<_> = (0..bytes).map(|i| (i * 73 + i / 251 + 19) as u8).collect();
+                let code = |j: usize, c: usize| {
+                    let i = j * k + c;
+                    if int4 { ((raw[i / 2] >> ((i % 2) * 4)) & 15) as i8 - 8 } else { raw[i] as i8 }
+                };
+                for lay in [Lay::Pair, Lay::Dot4] {
+                    let expected = Quant::with_layout(n, k, group, int4, lay, code, |j, c| scales[(j * k) / group + c]);
+                    let direct = Quant::from_tzf_layout(n, k, group, int4, lay, &raw, &scales);
+                    assert_eq!(direct.w, expected.w);
+                    assert!(direct.s.iter().map(|v| v.to_bits()).eq(expected.s.iter().map(|v| v.to_bits())));
+                }
+            }
+        }
     }
 
     /// Every integer kernel this CPU has agrees with the f32 product of the dequantized weights (within int8

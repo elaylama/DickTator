@@ -1,0 +1,19 @@
+Offline translation and media decoding
+
+Mozilla Firefox Translations, model generation 3.1, base-memory, Russian to
+English and English to Russian. Original model, vocabulary and shortlist
+archives are distributed unmodified. The model files are under the Mozilla
+Public License 2.0. See Mozilla-MPL-2.0.txt.
+https://github.com/mozilla/translations
+https://mozilla.github.io/translations/firefox-models/
+https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/translations-models-v2/records
+The exact CDN locations and hashes are listed in Resources/Translations.lock.
+https://firefox-settings-attachments.cdn.mozilla.net/
+
+fxtranslate 0.5.1, Mozilla Public License 2.0. Unmodified source:
+https://crates.io/crates/fxtranslate/0.5.1
+https://github.com/gregtatum/translations
+
+Symphonia 0.6.1, Mozilla Public License 2.0. Unmodified source:
+https://crates.io/crates/symphonia/0.6.1
+https://github.com/pdeljanov/Symphonia

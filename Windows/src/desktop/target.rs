@@ -1,6 +1,6 @@
 //! Capture metadata only. Automatic insertion never uses the clipboard and
 //! consumes the target, including on timeout or a partial write.
-use super::{Com, wide};
+use super::{Com, driver::Access, wide};
 use std::{ptr, sync::mpsc, thread, time::Duration};
 use windows::Win32::{
     System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
@@ -85,6 +85,13 @@ impl Selection {
         (packed != u32::MAX && start <= end && end <= length).then_some(Self { start, end, length })
     }
 
+    fn can_resume(&self, after: &Self, inserted: Option<&str>) -> bool {
+        match inserted {
+            Some(text) => self.confirms(after, text.encode_utf16().count()),
+            None => self == after,
+        }
+    }
+
     fn confirms(&self, after: &Self, units: usize) -> bool {
         after.start == after.end
             && after.start == self.start + units
@@ -100,13 +107,21 @@ struct Check {
 }
 
 impl Check {
-    fn start() -> Self {
+    fn start() -> Option<Self> {
+        // A previous provider can still be blocked after its target was
+        // dropped. Dictation stays available with an explicit manual copy.
+        let lease = Access::Automation.reserve().ok()?;
         let (request, wait) = mpsc::sync_channel(0);
         let (reply, result) = mpsc::channel();
-        thread::spawn(move || {
-            let _ = reply.send(verify_automation(wait).unwrap_or(false));
-        });
-        Self { request, result }
+        thread::Builder::new()
+            .name("check-target".into())
+            .spawn(move || {
+                let approved = verify_automation(wait).unwrap_or(false);
+                drop(lease);
+                let _ = reply.send(approved);
+            })
+            .ok()?;
+        Some(Self { request, result })
     }
 
     fn approved(self) -> bool {
@@ -165,10 +180,25 @@ enum Editor {
 pub struct Target {
     focus: Focus,
     editor: Editor,
+    continues_phrase: bool,
+}
+
+fn needs_separator(previous: &str) -> bool {
+    previous.ends_with(|ch: char| ch.is_alphanumeric() || ".,!?:;…»”)".contains(ch))
 }
 
 impl Target {
     pub fn capture() -> Option<Self> {
+        Self::capture_editor(true)
+    }
+
+    // Deferred capture must be able to prove exactly where the caret was
+    // at key-down. UI Automation and synthetic key insertion cannot do so.
+    pub fn for_pending_press() -> Option<Self> {
+        Self::capture_editor(false)
+    }
+
+    fn capture_editor(allow_automation: bool) -> Option<Self> {
         let focus = Focus::current()?;
         let mut class = [0u16; 128];
         let n = unsafe { GetClassNameW(focus.field, class.as_mut_ptr(), class.len() as i32) };
@@ -178,13 +208,43 @@ impl Target {
                 Editor::Native(Selection::native(focus.field)?)
             }
             "" => return None,
-            _ => Editor::Automation(Check::start()),
+            _ if allow_automation => Editor::Automation(Check::start()?),
+            _ => return None,
         };
-        Some(Self { focus, editor })
+        Some(Self {
+            focus,
+            editor,
+            continues_phrase: false,
+        })
     }
 
     pub fn current(&self) -> bool {
         Focus::current().as_ref() == Some(&self.focus)
+    }
+
+    // Only the previous confirmed insertion may move the caret while a
+    // second key-down waits. Retain the verified selection for this gesture.
+    pub fn resume(mut self, inserted: Option<&str>) -> Option<Self> {
+        if !self.current() {
+            return None;
+        }
+        let Editor::Native(before) = &self.editor else {
+            return None;
+        };
+        let after = Selection::native(self.focus.field)?;
+        if !before.can_resume(&after, inserted) || !self.current() {
+            return None;
+        }
+        self.editor = Editor::Native(after);
+        self.continues_phrase = inserted.is_some_and(needs_separator);
+        Some(self)
+    }
+
+    // Never inspect surrounding text. Only a confirmed, consecutive
+    // dictation in the same selection can supply a word boundary.
+    pub fn separate(&self, text: &str) -> bool {
+        self.continues_phrase
+            && text.starts_with(|ch: char| ch.is_alphanumeric() || "«“(".contains(ch))
     }
 
     pub fn insert(self, text: &str) -> Outcome {
@@ -310,6 +370,53 @@ mod tests {
         after.length = 8;
         after.end = 6;
         assert!(!before.confirms(&after, 2));
+    }
+
+    #[test]
+    fn separate_only_words_of_a_confirmed_continuation() {
+        let mut field = Target {
+            focus: Focus {
+                window: ptr::null_mut(),
+                field: ptr::null_mut(),
+                process: 0,
+            },
+            editor: Editor::Native(Selection {
+                start: 0,
+                end: 0,
+                length: 0,
+            }),
+            continues_phrase: false,
+        };
+        assert!(!field.separate("Hello"));
+        for previous in ["Привет?", "Hello!", "шаг", "2026", "«Да»"] {
+            field.continues_phrase = needs_separator(previous);
+            assert!(field.separate("Hello"));
+            assert!(field.separate("«Привет!»"));
+            assert!(!field.separate("!"));
+            assert!(!field.separate(" ещё"));
+        }
+        assert!(!needs_separator("готово "));
+        assert!(!needs_separator("по-"));
+        assert!(!needs_separator(""));
+    }
+
+    #[test]
+    fn deferred_capture_accepts_only_an_unchanged_selection_or_our_own_replacement() {
+        let before = Selection {
+            start: 3,
+            end: 7,
+            length: 10,
+        };
+        let after = Selection {
+            start: 6,
+            end: 6,
+            length: 9,
+        };
+        assert!(before.can_resume(&before, None));
+        assert!(!before.can_resume(&after, None));
+        assert!(before.can_resume(&after, Some("я🦀")));
+        assert!(!before.can_resume(&after, Some("я")));
+        assert!(!before.can_resume(&before, Some("я🦀")));
     }
 
     #[test]

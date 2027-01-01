@@ -49,15 +49,36 @@ foreach ($row in $rows) {
     $name, $compressed, $digest = $row -split ' '
     Get-Model $name $compressed $digest
 }
+$translations = Get-Content (Join-Path $root 'Resources/Translations.lock')
+foreach ($row in $translations) {
+    $asset, $compressed, $plain, $length, $location = $row -split ' '
+    $archive = Join-Path $cache "$asset.zst"
+    if (-not (Test-Digest $archive $compressed)) {
+        $url = "https://firefox-settings-attachments.cdn.mozilla.net/$location"
+        $curl = (Get-Command curl -CommandType Application | Select-Object -First 1).Source
+        & $curl --fail --silent --show-error --location --retry 3 --proto '=https' $url -o "$archive.part"
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Digest "$archive.part" $compressed)) {
+            throw "Download or SHA-256 check failed for $asset.zst"
+        }
+        Move-Item -LiteralPath "$archive.part" -Destination $archive -Force
+    }
+}
 if ($PrepareOnly) { return }
 
 Push-Location $PSScriptRoot
+$previousTrim = $env:CARGO_PROFILE_RELEASE_TRIM_PATHS
 try {
+    $env:CARGO_PROFILE_RELEASE_TRIM_PATHS = 'object'
     $options = @('--release', '--locked', '--target', $Target, '--target-dir', 'target')
-    & cargo test @options --manifest-path ../Shared/Cargo.toml
+    & cargo test @options --manifest-path ../Shared/Cargo.toml -- --include-ignored
     if ($LASTEXITCODE -ne 0) { throw 'Shared speech tests failed' }
     & cargo test @options
     if ($LASTEXITCODE -ne 0) { throw 'Windows tests failed' }
+    $testPacks = New-Item -ItemType Directory -Force -Path "target/$Target/release/Translations"
+    foreach ($row in $translations) {
+        $asset = ($row -split ' ')[0]
+        Copy-Item (Join-Path $cache "$asset.zst") $testPacks.FullName
+    }
     & cargo run @options -- --self-test
     if ($LASTEXITCODE -ne 0) { throw 'Windows self-test failed' }
 
@@ -70,7 +91,12 @@ try {
         Copy-Item 'README.txt' $stage
         Copy-Item '../LICENSE' (Join-Path $stage 'LICENSE.txt')
         $licenses = New-Item -Type Directory -Path (Join-Path $stage 'Licenses')
-        Copy-Item '../Resources/Licenses/*.txt', 'Windows-rs-MIT.txt' $licenses.FullName
+        Copy-Item '../Resources/Licenses/*.txt', 'Windows-rs-MIT.txt', '../Resources/Translations.lock' $licenses.FullName
+        $packs = New-Item -Type Directory -Path (Join-Path $stage 'Translations')
+        foreach ($row in $translations) {
+            $asset = ($row -split ' ')[0]
+            Copy-Item (Join-Path $cache "$asset.zst") $packs.FullName
+        }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::CreateFromDirectory($stage, "$stage.zip")
         Move-Item -LiteralPath "$stage.zip" -Destination $zip -Force
@@ -81,5 +107,6 @@ try {
     [IO.File]::WriteAllText("$zip.sha256", "$hash  $name`n", [Text.Encoding]::ASCII)
     Write-Host "$zip  $hash"
 } finally {
+    $env:CARGO_PROFILE_RELEASE_TRIM_PATHS = $previousTrim
     Pop-Location
 }

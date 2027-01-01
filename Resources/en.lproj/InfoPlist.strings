@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "DickTator uses the microphone you select for dictation, recording and live captions. All processing stays on this Mac.";
+"NSAudioCaptureUsageDescription" = "DickTator captures audio from the apps you select or from the entire Mac for recordings and live captions. All processing stays on this Mac.";
+"Проект DickTator" = "DickTator project";

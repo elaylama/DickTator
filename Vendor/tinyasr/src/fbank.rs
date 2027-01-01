@@ -36,13 +36,14 @@ impl Fbank {
             .collect();
         let (lo, hi) = (mel_scale(20.0), mel_scale(8000.0 - 400.0));
         let delta = (hi - lo) / (BINS + 1) as f64;
+        // DickTator: bin frequencies are identical across all 80 filters.
+        let frequencies: [f64; FFT / 2] = core::array::from_fn(|i| mel_scale(i as f64 * 16000.0 / FFT as f64));
         let mel = (0..BINS)
             .map(|b| {
                 let (l, c, r) = (lo + b as f64 * delta, lo + (b + 1) as f64 * delta, lo + (b + 2) as f64 * delta);
                 let mut first = usize::MAX;
                 let mut w = Vec::new();
-                for i in 0..FFT / 2 {
-                    let m = mel_scale(i as f64 * 16000.0 / FFT as f64);
+                for (i, &m) in frequencies.iter().enumerate() {
                     if m > l && m < r {
                         if first == usize::MAX {
                             first = i;
@@ -90,6 +91,12 @@ impl Fbank {
                 }
                 *v = x[s as usize - off];
             }
+        }
+        // Exact digital silence, including padding, has zero energy in
+        // every bin. Never use an amplitude threshold for quiet speech.
+        if w.iter().all(|&v| v == 0.0) {
+            out.iter_mut().take(BINS).for_each(|v| *v = f32::EPSILON.ln());
+            return;
         }
         let mean = w.iter().sum::<f32>() / LEN as f32;
         w.iter_mut().for_each(|v| *v -= mean);
@@ -178,6 +185,37 @@ impl Fbank {
                 }
             }
             len <<= 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silent_windows_match_the_energy_floor_and_leave_other_bins_alone() {
+        let fb = Fbank::new();
+        let mut audio = [0.; 640];
+        audio.iter_mut().step_by(2).for_each(|x| *x = -0.);
+        for frame in 0..Fbank::num_frames(audio.len()) {
+            let mut out = [f32::NAN; BINS + 1];
+            fb.frame(&audio, 0, frame, &mut out);
+            assert!(out[..BINS].iter().all(|x| x.to_bits() == f32::EPSILON.ln().to_bits()));
+            assert!(out[BINS].is_nan());
+        }
+    }
+
+    #[test]
+    fn a_quiet_sample_at_either_mirrored_edge_still_runs_the_fft() {
+        let fb = Fbank::new();
+        for (index, frame) in [(0, 0), (639, 3)] {
+            let mut audio = [0.; 640];
+            audio[index] = 0.0008;
+            let mut out = [0.; BINS];
+            fb.frame(&audio, 0, frame, &mut out);
+            assert!(out.iter().all(|x| x.is_finite()));
+            assert!(out.iter().any(|&x| x > f32::EPSILON.ln()));
         }
     }
 }

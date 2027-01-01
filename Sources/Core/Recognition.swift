@@ -1,5 +1,4 @@
 import CTinyASR
-import CryptoKit
 import Foundation
 
 public enum RecognitionError: Error {
@@ -7,38 +6,33 @@ public enum RecognitionError: Error {
 }
 
 public enum Language: String, CaseIterable {
+  case automatic = "auto"
   case russian = "ru"
   case english = "en"
-  public var name: String { self == .russian ? "Русский" : "Английский" }
+  public static let explicit: [Language] = [.russian, .english]
+
+  public var name: String {
+    switch self {
+    case .automatic: return tr("Авто", "Auto")
+    case .russian: return tr("Русский", "Russian")
+    case .english: return tr("Английский", "English")
+    }
+  }
+  public var shortName: String { self == .automatic ? name : rawValue.uppercased() }
 }
 
 /// Confine the model and all its sessions to the recognition queue.
 public final class TinyASREngine {
   fileprivate let model: OpaquePointer
+  fileprivate let directory: URL
   public static let threads: UInt32 = 4
   public init(directory: URL, threads: UInt32 = TinyASREngine.threads) throws {
     guard tinyasr_version() == 10 else { throw RecognitionError.model }
-    let asr = directory.appendingPathComponent("en-ru-uk.tzf")
-    let vad = directory.appendingPathComponent("silero_vad.onnx")
-    try Self.verify(asr)
-    try Self.verify(vad)
-    var error = [CChar](repeating: 0, count: 512)
-    guard let loaded = tinyasr_load_file(asr.path, vad.path, &error, 512) else {
+    guard let loaded = dictation_model_load(directory.path, threads) else {
       throw RecognitionError.model
     }
+    self.directory = directory
     model = loaded
-    tinyasr_set_threads(model, threads)
-  }
-  private static func verify(_ url: URL) throws {
-    let handle = try FileHandle(forReadingFrom: url)
-    defer { try? handle.close() }
-    var hash = SHA256()
-    while let block = try handle.read(upToCount: 262144), !block.isEmpty {
-      hash.update(data: block)
-    }
-    let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-    guard dictation_matches_model(url.lastPathComponent, digest)
-    else { throw RecognitionError.model }
   }
   public func warmUp() throws {
     let session = try makeSession()
@@ -50,20 +44,30 @@ public final class TinyASREngine {
   {
     try RecognitionSession(self, language: language, prime: prime)
   }
-  deinit { tinyasr_free(model) }
+  deinit { dictation_model_free(model) }
 }
 
 public final class RecognitionSession {
   // The Rust decoder borrows its model. Keep it alive through dictation_free.
   private let owner: TinyASREngine
   private var handle: OpaquePointer?
+  private var finalLanguage: Language?
+
+  public var detectedLanguage: Language? {
+    guard let handle else { return finalLanguage }
+    guard let code = dictation_language(handle) else { return nil }
+    return Language(rawValue: String(cString: code))
+  }
 
   fileprivate init(_ engine: TinyASREngine, language: Language, prime: Bool) throws {
     owner = engine
-    guard let session = dictation_new(engine.model, language.rawValue, prime) else {
-      throw RecognitionError.session
+    if language == .automatic {
+      handle = dictation_new_auto(
+        engine.model, engine.directory.path, InterfaceLanguage.current.rawValue, prime)
+    } else {
+      handle = dictation_new(engine.model, language.rawValue, prime)
     }
-    handle = session
+    guard handle != nil else { throw RecognitionError.session }
   }
 
   public func push(_ samples: [Float]) throws -> String? {
@@ -83,6 +87,7 @@ public final class RecognitionSession {
       self.handle = nil
     }
     guard let result = dictation_finish(handle) else { throw RecognitionError.response }
+    finalLanguage = detectedLanguage
     return String(cString: result)
   }
 

@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 
 use crate::model::Token;
 
-use crate::session::{CAP, FR, PAD, SR, close, compress, longest_pause, open_end};
+use crate::session::{CAP, FR, HEARD, PAD, SR, close, compress, longest_pause, open_end};
 use crate::text::{W, balance_quotes, cap, end_mark, heard_until, is_end, show_quotes, spans, trim_trail, units, words};
 use crate::vad::{CHUNK, VadState};
 use crate::{Models, Word};
@@ -332,21 +332,37 @@ impl Transcription<'_> {
             let last = !end && self.audio_eof && b >= n; // the audio ends inside the sentence
             let a = self.open0.saturating_sub(self.ctx).max(self.base_frame);
             let cg = self.ctx_graph.as_ref();
-            let (tk, map) = match pre {
-                Some((map, (enc, te))) => (self.m.asr.search(&enc, te, self.lang, self.beam, false, cg), map),
-                None => {
+            // DickTator modification: an encoder pass shared with the turn
+            // detector ends before the normal trailing silence. If that
+            // shortcut produced no words despite sustained voice, decode
+            // just this piece once with the regular full-context path.
+            let o0 = (self.open0 as i64 * FR) as f64 / SR as f64 - 0.02;
+            let aligned = |mut tk: Vec<Token>, map: &[i64]| -> Vec<W> {
+                if map.is_empty() {
+                    return Vec::new();
+                }
+                for t in &mut tk {
+                    t.frame = map[(t.frame as usize).min(map.len() - 1)] as u32;
+                }
+                // The left context's own words are dropped.
+                words(&self.m.asr.pieces, &tk, 0.0).into_iter().filter(|w| w.t >= o0).collect()
+            };
+            let shared = pre.map(|(map, (enc, te))| {
+                aligned(self.m.asr.search(&enc, te, self.lang, self.beam, false, cg), &map)
+            });
+            let mut ws = match shared {
+                Some(ws) if !ws.is_empty() || self.vf_slice(self.open0, b).iter().filter(|&&v| v).count() < HEARD => ws,
+                _ => {
+                    heard = None;
                     let (x, map) = compress(self.audio_slice(a, b), self.vf_slice(a, b), a as i64);
-                    (self.m.asr.full(&x, self.lang, self.beam, false, cg), map)
+                    aligned(self.m.asr.full(&x, self.lang, self.beam, false, cg), &map)
                 }
             };
-            let tk: Vec<Token> = if map.is_empty() {
-                Vec::new()
-            } else {
-                tk.iter().map(|t| Token { frame: map[(t.frame as usize).min(map.len() - 1)] as u32, ..*t }).collect()
-            };
-            // the left context's own words are dropped
-            let o0 = (self.open0 as i64 * FR) as f64 / SR as f64 - 0.02;
-            let mut ws: Vec<W> = words(&self.m.asr.pieces, &tk, 0.0).into_iter().filter(|w| w.t >= o0).collect();
+            if ws.is_empty() && self.ctx == 0 {
+                let recovered = crate::session::retry_short(self.audio_slice(a, b), self.vf_slice(a, b), a as i64,
+                    |padded| self.m.asr.full(padded, self.lang, self.beam, false, cg));
+                ws = words(&self.m.asr.pieces, &recovered, 0.0);
+            }
             if let (Some(t), Some(w)) = (heard, ws.last_mut()) {
                 heard_until(w, t);
             }

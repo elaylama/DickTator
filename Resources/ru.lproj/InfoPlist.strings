@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "Микрофон нужен для диктовки, записи и субтитров, когда ты его выбираешь. Обработка идёт на этом Mac.";
+"NSAudioCaptureUsageDescription" = "Для записи и субтитров DickTator получает звук выбранных приложений или всего Mac. Обработка идёт на этом Mac.";
+"Проект DickTator" = "Проект DickTator";

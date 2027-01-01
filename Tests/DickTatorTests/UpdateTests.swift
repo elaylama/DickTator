@@ -38,6 +38,29 @@ final class UpdateTests: XCTestCase {
     XCTAssertNil(try release("v0.9.9", current: "1.0"))
   }
 
+  func testPreviewCanMoveToStableWithoutAcceptingRemotePreviewTags() throws {
+    let version = "0.4.0-preview.1"
+    XCTAssertNotNil(try release("v0.4", current: version))
+    XCTAssertNotNil(try release("v0.4.0", current: version))
+    XCTAssertNotNil(try release("v0.4.1", current: version))
+    XCTAssertNil(try release("v0.3.9", current: version))
+    XCTAssertThrowsError(try release("v0.4.0-preview.2", current: version))
+    XCTAssertThrowsError(try release("v0.4.0", current: "0.4.0-preview.0"))
+    XCTAssertThrowsError(try release("v0.4.0", current: version + "-preview.3"))
+  }
+
+  func testStudioDoesNotOfferDictationOnlyReleases() throws {
+    XCTAssertNotNil(try release("v0.4", current: "0.3"))
+    for studio in ["0.5.0-preview.1", "0.5.0-preview.2"] {
+      for tag in ["v0.4", "v0.4.0", "v0.4.99"] {
+        XCTAssertNil(try release(tag, current: studio))
+      }
+      XCTAssertNotNil(try release("v0.5", current: studio))
+      XCTAssertNotNil(try release("v0.5.1", current: studio))
+      XCTAssertThrowsError(try release("v0.5.0-preview.2", current: studio, prerelease: true))
+    }
+  }
+
   func testRejectsUnstableAndInvalidReleases() {
     XCTAssertThrowsError(try release(draft: true))
     XCTAssertThrowsError(try release(prerelease: true))

@@ -7,8 +7,11 @@ final class WelcomeStatus: ObservableObject {
   @Published var ax = PermissionManager.accessibility
   @Published var inputs: [Microphone] = []
   @Published var testID = UUID()
+  @Published var studioWorking = false
+  @Published var streamStatus: String?
   @Published var phase: PulseStatus = .loading
   var finish: () -> Void = {}
+  var openStudio: () -> Void = {}
 
   var permissions: Bool { mic && ax }
   var canFinish: Bool { permissions && phase != .loading && phase != .modelError && !phase.busy }
@@ -24,10 +27,20 @@ final class WelcomeStatus: ObservableObject {
   }
 }
 
+private extension Shortcut {
+  var spokenTitle: String {
+    title.replacingOccurrences(of: "⌥", with: "Option")
+      .replacingOccurrences(of: "⌃", with: "Control")
+      .replacingOccurrences(of: "⌘", with: "Command")
+      .replacingOccurrences(of: "⇧", with: "Shift")
+  }
+}
+
 struct WelcomeView: View {
   static let width: CGFloat = 500
   @ObservedObject var status: WelcomeStatus
   @ObservedObject var settings: SettingsStore
+  var embedded = false
   @State private var test = ""
   @FocusState private var focused: Bool
   @Environment(\.controlActiveState) private var activity
@@ -35,8 +48,13 @@ struct WelcomeView: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   private var palette: PulsePalette { PulsePalette(scheme) }
-  private var disconnected: Bool {
-    !settings.device.isEmpty && !status.inputs.contains { $0.uid == settings.device }
+  private var selectedInput: Microphone? {
+    status.inputs.first { $0.uid == settings.device }
+  }
+  private var disconnected: Bool { !settings.device.isEmpty && selectedInput == nil }
+  private var microphoneName: String {
+    if settings.device.isEmpty { return tr("Системный", "System default") }
+    return selectedInput?.name ?? tr("Микрофон отключён", "Mic disconnected")
   }
 
   var body: some View {
@@ -45,31 +63,41 @@ struct WelcomeView: View {
       if !status.permissions {
         VStack(spacing: 12) {
           access(
-            "Микрофон", "Запись при удержании клавиши", "mic.fill",
-            status.mic, "Разрешить", PermissionManager.requestMic)
+            tr("Микрофон", "Microphone"), tr("Запись при удержании клавиши", "Record while holding the key"), "mic.fill",
+            status.mic, tr("Разрешить", "Allow"), PermissionManager.requestMic)
           Divider().padding(.leading, 33)
           access(
-            "Универсальный доступ", "Горячая клавиша и вставка текста", "keyboard",
-            status.ax, "Настроить", PermissionManager.requestAccessibility)
+            tr("Универсальный доступ", "Accessibility"),
+            tr("Горячая клавиша и вставка текста", "Global shortcut and text insertion"),
+            "keyboard", status.ax, tr("Настроить", "Set up"), PermissionManager.requestAccessibility)
         }
       }
       preferences
       editor
       if status.phase == .modelError {
         Label(
-          "Проверь файлы модели или установи приложение заново.",
+          tr("Проверь файлы модели или установи приложение заново.", "Check the model files or reinstall DickTator."),
           systemImage: "exclamationmark.triangle.fill")
           .font(.callout).foregroundStyle(palette.warning)
           .fixedSize(horizontal: false, vertical: true)
       }
-      HStack(spacing: 9) {
+      HStack(alignment: .top, spacing: 9) {
         Image(systemName: "lock.fill").foregroundStyle(palette.mint)
           .font(.system(size: 14)).accessibilityHidden(true)
-        Text("Речь обрабатывается на Mac.\nАудиозаписи не сохраняются.")
+        Text(tr(
+          "Диктовка и субтитры держат звук только в памяти.\n«Запись» сохраняет WAV и текст в выбранную папку.",
+          "Dictation and captions keep audio in memory only.\nRecordings save WAV and text to the folder you choose."))
           .font(.system(size: 12)).foregroundStyle(palette.secondary).lineSpacing(1.5)
           .fixedSize(horizontal: false, vertical: true)
+      }
+      HStack {
+        if !embedded {
+          Button(action: status.openStudio) {
+            Label(tr("Открыть студию", "Open Studio"), systemImage: "waveform")
+          }.buttonStyle(PulseButton())
+        }
         Spacer()
-        Button("Готово", action: status.finish)
+        Button(tr("Готово", "Done"), action: status.finish)
           .buttonStyle(PulseButton(primary: true))
           .disabled(!status.canFinish)
       }
@@ -77,94 +105,86 @@ struct WelcomeView: View {
     .foregroundStyle(palette.ink)
     .tint(palette.accent)
     .padding(.horizontal, 26).padding(.bottom, 23).padding(.top, 5)
-    .frame(width: Self.width)
-    .background(palette.surface.ignoresSafeArea())
+    .frame(width: embedded ? nil : Self.width)
+    .frame(maxWidth: embedded ? 640 : nil)
+    .background { if !embedded { StudioBackdrop() } }
     .onChange(of: status.testID) { test = "" }
   }
 
   private var heading: some View {
     HStack(spacing: 10) {
-      Image(nsImage: PulseArt.icon)
-        .resizable().interpolation(.high).frame(width: 68, height: 68)
-        .accessibilityHidden(true)
+      if !embedded {
+        Image(nsImage: PulseArt.icon)
+          .resizable().interpolation(.high).frame(width: 68, height: 68)
+          .accessibilityHidden(true)
+      }
       VStack(alignment: .leading, spacing: 5) {
-        Text("DickTator").font(.system(size: 25, weight: .bold)).tracking(-0.6)
+        Text(embedded ? tr("Диктовка", "Dictation") : "DickTator")
+          .font(.system(size: 25, weight: .bold)).tracking(-0.6).lineLimit(1)
         let unavailable = disconnected && status.display == .ready
+        let label = unavailable ? tr("Микрофон отключён", "Mic disconnected") : status.display.title
+        let tint = status.streamStatus != nil ? palette.accent
+          : unavailable ? palette.warning : status.display.color(palette)
         HStack(spacing: 6) {
-          Circle().frame(width: 7, height: 7).accessibilityHidden(true)
-          Text(unavailable ? "Микрофон отключён" : status.display.title)
-            .font(.system(size: 12, weight: .medium))
+          StudioLamp(color: tint, diameter: 6)
+          Text(status.streamStatus ?? label)
+            .font(.system(size: 12, weight: .medium)).lineLimit(2)
         }
-        .foregroundStyle(unavailable ? palette.warning : status.display.color(palette))
+        .foregroundStyle(tint)
       }
       Spacer(minLength: 4)
-      HStack(spacing: 3) {
-        ForEach(Language.allCases, id: \.rawValue) { language in
-          let active = settings.language == language
-          Button {
-            settings.language = language
-          } label: {
-            Text(language.rawValue.uppercased())
-              .font(.system(size: 13, weight: .semibold, design: .rounded))
-              .frame(width: 44, height: 28)
-              .foregroundStyle(active ? palette.onAccent : palette.secondary)
-              .background(active ? palette.accent : .clear, in: RoundedRectangle(cornerRadius: 8))
-              .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .help(language.name)
-          .accessibilityLabel(language.name)
-          .accessibilityAddTraits(active ? .isSelected : [])
-        }
+      HStack(spacing: 8) {
+        Text(tr("Речь", "Speech"))
+          .font(.system(size: 12, weight: .medium)).foregroundStyle(palette.secondary)
+          .accessibilityHidden(true)
+          .help(tr("Язык речи для диктовки", "Dictation language"))
+        StudioLanguage(language: $settings.language, large: true)
       }
-      .padding(3)
-      .background(palette.secondary.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
-      .disabled(status.phase.busy)
-      .accessibilityElement(children: .contain)
-      .accessibilityLabel("Язык речи")
+      .fixedSize().disabled(status.phase.busy)
     }
-    .padding(.leading, -6)
+    .padding(.leading, embedded ? 0 : -6)
   }
 
   private var preferences: some View {
-    let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-    return VStack(spacing: 0) {
-      row("keyboard", "Клавиша диктовки") {
-        Picker("Клавиша диктовки", selection: $settings.shortcut) {
+    VStack(spacing: 0) {
+      let key = tr("Клавиша диктовки", "Dictation key")
+      row("keyboard", key) {
+        Picker(key, selection: $settings.shortcut) {
           ForEach(Shortcut.allCases, id: \.rawValue) { Text($0.title).tag($0) }
         }
+        .accessibilityValue(settings.shortcut.spokenTitle)
       }
-      Divider().padding(.leading, 31)
-      row("mic.fill", "Микрофон") {
-        Picker("Микрофон", selection: $settings.device) {
-          Text("Системный").tag("")
+      Divider().padding(.leading, 37)
+      let microphone = tr("Микрофон", "Microphone")
+      row("mic.fill", microphone) {
+        Picker(microphone, selection: $settings.device) {
+          Text(tr("Системный", "System default")).tag("")
           ForEach(status.inputs, id: \.uid) { Text($0.name).tag($0.uid) }
-          if disconnected { Text("Микрофон отключён").tag(settings.device) }
+          if disconnected { Text(tr("Микрофон отключён", "Mic disconnected")).tag(settings.device) }
         }
+        .help(microphoneName).accessibilityValue(microphoneName)
       }
-      Divider().padding(.leading, 31)
+      Divider().padding(.leading, 37)
       HStack(spacing: 10) {
+        let title = tr("Вставлять автоматически", "Insert automatically")
         symbol("text.cursor")
-        Text("Вставлять автоматически")
+        Text(title)
         Spacer()
-        Toggle("Вставлять автоматически", isOn: $settings.automaticInsertion)
-          .labelsHidden().accessibilityLabel("Вставлять автоматически")
+        Toggle(title, isOn: $settings.automaticInsertion)
+          .labelsHidden().accessibilityLabel(title)
           .toggleStyle(.switch).controlSize(.small)
-          .help("При выключенной вставке фразу можно скопировать с баннера в течение 30 секунд.")
+          .help(tr("При выключенной вставке фразу можно скопировать с баннера в течение 30 секунд.",
+                   "When automatic insertion is off, you have 30 seconds to copy the text from the banner."))
       }.frame(height: 42)
     }
     .font(.system(size: 13, weight: .medium))
     .padding(.horizontal, 14)
-    .background(palette.field, in: shape)
-    .overlay(shape.strokeBorder(palette.secondary.opacity(contrast == .increased ? 0.85 : 0.2)))
+    .modifier(StudioCard())
     .disabled(status.phase.busy)
   }
 
   private func symbol(_ name: String) -> some View {
-    Image(systemName: name)
-      .font(.system(size: 15, weight: .medium))
-      .frame(width: 21).foregroundStyle(palette.accent)
-      .accessibilityHidden(true)
+    StudioSymbol(name: name, color: palette.accent, size: 27)
   }
 
   private func row<Control: View>(
@@ -184,10 +204,10 @@ struct WelcomeView: View {
   private var editor: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack {
-        Text("Проверка диктовки").font(.system(size: 15, weight: .semibold))
+        Text(tr("Проверка диктовки", "Try dictation")).font(.system(size: 15, weight: .semibold))
         Spacer()
         if !test.isEmpty {
-          Button("Очистить") {
+          Button(tr("Очистить", "Clear")) {
             test = ""
             focused = true
           }
@@ -196,49 +216,72 @@ struct WelcomeView: View {
           .disabled(status.phase.busy)
         }
       }
-      HStack(spacing: 5) {
-        Text("Удерживай")
-        let listening = status.phase == .listening
-        let key = settings.shortcut.title.lowercased()
-        Text(key)
-          .font(.system(size: 12, weight: .semibold))
-          .padding(.horizontal, 7).frame(height: 22)
-          .foregroundStyle(listening ? palette.onAccent : palette.ink)
-          .background(
-            listening ? palette.accent : palette.field, in: RoundedRectangle(cornerRadius: 5)
-          )
-          .overlay(
-            RoundedRectangle(cornerRadius: 5)
-              .strokeBorder(listening ? palette.accent : palette.secondary.opacity(0.35))
-          )
-          .accessibilityLabel(key.replacingOccurrences(of: "⌥", with: " Option"))
-        Text("и отпусти после фразы.")
-        Spacer()
-        Text("Esc · отмена").font(.system(size: 12))
+      if status.streamStatus != nil {
+        Label(tr("Для диктовки останови запись или субтитры.", "Stop recording or captions to use dictation."),
+              systemImage: "info.circle")
+          .font(.system(size: 13)).foregroundStyle(palette.warning).frame(minHeight: 22)
+      } else { shortcutHint }
+      testField
+    }
+  }
+
+  private var shortcutHint: some View {
+    HStack(spacing: 5) {
+      Text(tr("Удерживай", "Hold"))
+      let listening = status.phase == .listening
+      let title = settings.shortcut.title
+      let key = InterfaceLanguage.current == .russian ? title.lowercased() : title
+      Text(key)
+        .font(.system(size: 12, weight: .semibold))
+        .padding(.horizontal, 7).frame(height: 22)
+        .foregroundStyle(listening ? palette.onAccent : palette.ink)
+        .background(
+          listening ? palette.accent : palette.field, in: RoundedRectangle(cornerRadius: 5)
+        )
+        .overlay(
+          RoundedRectangle(cornerRadius: 5)
+            .strokeBorder(listening ? palette.accent : palette.secondary.opacity(0.35))
+        )
+        .accessibilityLabel(settings.shortcut.spokenTitle)
+      Spacer()
+      Text(tr("Esc — отмена", "Esc to cancel")).font(.system(size: 12))
+    }
+    .font(.system(size: 13)).foregroundStyle(palette.secondary)
+    .accessibilityElement(children: .combine)
+    .help(tr("Удерживай клавишу, пока говоришь. Отпусти для завершения или нажми Esc для отмены.",
+             "Hold the key while speaking. Release to finish or press Esc to cancel."))
+  }
+
+  private var testField: some View {
+    let prompt = settings.automaticInsertion
+      ? tr("Поставь курсор сюда", "Place the cursor here")
+      : tr("Скопируй текст с баннера и вставь сюда", "Copy the text from the banner and paste it here")
+    // Resizing a native field after a long paste can leave the caret below
+    // the last visible line. Keep the field and the compact window steady.
+    return TextField("", text: $test, axis: .vertical)
+      .textFieldStyle(.plain).font(.system(size: 14))
+      .lineLimit(3, reservesSpace: true).clipped()
+      .overlay(alignment: .topLeading) {
+        if test.isEmpty {
+          Text(prompt).font(.system(size: 14)).foregroundStyle(palette.secondary)
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
       }
-      .font(.system(size: 13)).foregroundStyle(palette.secondary)
-      .accessibilityElement(children: .combine)
-      let prompt = settings.automaticInsertion
-        ? "Поставь курсор сюда" : "Скопируй текст с баннера и вставь сюда"
-      TextField(
-        "", text: $test, prompt: Text(prompt).foregroundColor(palette.secondary), axis: .vertical
-      )
-      .textFieldStyle(.plain).font(.system(size: 14)).lineLimit(3...4)
-      .accessibilityLabel("Поле для проверки диктовки")
+      .accessibilityLabel(tr("Поле для проверки диктовки", "Dictation test field")).accessibilityHint(prompt)
       .focused($focused)
       .id(status.testID)
       .padding(12)
-      .background(palette.field, in: RoundedRectangle(cornerRadius: 11))
+      .background(palette.field, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
       .contentShape(Rectangle()).onTapGesture { focused = true }
       .overlay {
         let active = focused && activity != .inactive
-        RoundedRectangle(cornerRadius: 11)
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
           .strokeBorder(
             active ? palette.accent : palette.secondary.opacity(contrast == .increased ? 0.9 : 0.36),
             lineWidth: active ? 2 : 1)
+          .allowsHitTesting(false)
       }
       .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: focused)
-    }
   }
 
   private func access(
@@ -256,7 +299,7 @@ struct WelcomeView: View {
       }
       Spacer(minLength: 0)
       if ok {
-        Label("Есть доступ", systemImage: "checkmark.circle.fill")
+        Label(tr("Есть доступ", "Allowed"), systemImage: "checkmark.circle.fill")
           .font(.system(size: 12, weight: .medium)).foregroundStyle(palette.mint)
           .frame(minWidth: 104)
       } else {
@@ -265,46 +308,4 @@ struct WelcomeView: View {
       }
     }
   }
-}
-
-final class WelcomeController: NSObject, NSWindowDelegate {
-  let status = WelcomeStatus()
-  private let settings: SettingsStore
-  private var window: NSWindow?
-
-  init(_ settings: SettingsStore) { self.settings = settings }
-
-  func refresh() {
-    status.refresh()
-    if window?.isVisible == true { refreshInputs() }
-  }
-  private func refreshInputs() {
-    let inputs = Microphone.available()
-    if status.inputs != inputs { status.inputs = inputs }
-  }
-  func clearTest() { status.testID = UUID() }
-
-  func show() {
-    status.refresh()
-    refreshInputs()
-    if window == nil {
-      let host = NSHostingController(rootView: WelcomeView(status: status, settings: settings))
-      host.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
-      let w = NSWindow(contentViewController: host)
-      w.styleMask = [.titled, .closable]
-      w.title = "DickTator"
-      w.titleVisibility = .hidden
-      w.titlebarAppearsTransparent = true
-      w.backgroundColor = PulsePalette.window
-      w.isReleasedWhenClosed = false
-      w.isRestorable = false
-      w.delegate = self
-      w.center()
-      window = w
-    }
-    NSApp.activate(ignoringOtherApps: true)
-    window?.makeKeyAndOrderFront(nil)
-  }
-  func close() { window?.close() }
-  func windowWillClose(_ notification: Notification) { window = nil }
 }

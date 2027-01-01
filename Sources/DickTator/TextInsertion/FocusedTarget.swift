@@ -33,13 +33,105 @@ private func range(_ node: AXUIElement) -> NSRange? {
   return NSRange(location: selected.location, length: selected.length)
 }
 
-final class FocusedTarget {
+/// A second press may wait for the first insertion, but never follows focus
+/// to another destination. AX and AppKit both report offsets in UTF-16.
+protocol DictationTarget: AnyObject {
+  func invalidate()
+  func next(after inserted: String?) -> DictationTarget?
+  func insert(
+    _ text: String, using service: TextInsertionService,
+    completion: @escaping (TextInsertionService.Result) -> Void)
+}
+
+func matchesDictationSelection(_ before: NSRange?, _ current: NSRange?, after text: String?) -> Bool {
+  guard let before, let current, before.location >= 0, before.location != NSNotFound,
+    before.length >= 0 else { return false }
+  guard let text else { return before == current }
+  let end = before.location.addingReportingOverflow(text.utf16.count)
+  return !end.overflow && end.partialValue != NSNotFound
+    && current == NSRange(location: end.partialValue, length: 0)
+}
+
+/// An NSTextField can reuse a window's field editor for another control.
+private final class LocalTarget: DictationTarget {
+  private weak var editor: NSTextView?
+  private weak var window: NSWindow?
+  private let delegate: ObjectIdentifier?
+  private let selection: NSRange
+  private var observers = [NSObjectProtocol]()
+
+  init(_ editor: NSTextView) {
+    self.editor = editor
+    window = editor.window
+    delegate = editor.delegate.map { ObjectIdentifier($0) }
+    selection = editor.selectedRange()
+    guard let window else { return }
+    let events: [(Notification.Name, AnyObject)] = [
+      (NSWindow.didResignKeyNotification, window), (NSText.didEndEditingNotification, editor),
+    ]
+    for (event, sender) in events {
+      observers.append(NotificationCenter.default.addObserver(
+        forName: event, object: sender, queue: nil
+      ) { [weak self] _ in self?.invalidate() })
+    }
+  }
+
+  deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+  func invalidate() { editor = nil }
+
+  private func current(after inserted: String? = nil) -> NSTextView? {
+    guard let editor, let window, NSApp.isActive, NSApp.keyWindow === window,
+      window.firstResponder === editor, editor.isEditable, !(editor.delegate is NSSecureTextField),
+      delegate == editor.delegate.map({ ObjectIdentifier($0) }),
+      matchesDictationSelection(selection, editor.selectedRange(), after: inserted)
+    else { return nil }
+    return editor
+  }
+
+  func next(after inserted: String?) -> DictationTarget? {
+    current(after: inserted).map(LocalTarget.init)
+  }
+
+  func insert(
+    _ text: String, using service: TextInsertionService,
+    completion: @escaping (TextInsertionService.Result) -> Void
+  ) {
+    guard let editor = current() else { return completion(.manual) }
+    editor.insertText(text, replacementRange: selection)
+    completion(current(after: text) == nil ? .verify : .inserted)
+  }
+}
+
+final class FocusedTarget: DictationTarget {
   let pid: pid_t
   private let app, window, field: AXUIElement
   let selection: NSRange?
   private let originalLength: Int?
   private var observer: AXObserver?
   private(set) var changed = false
+
+  static func dictationTarget() -> DictationTarget? {
+    if NSApp?.isActive == true, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+      guard editor.isEditable, !(editor.delegate is NSSecureTextField) else { return nil }
+      return LocalTarget(editor)
+    }
+    return capture()
+  }
+
+  func next(after inserted: String?) -> DictationTarget? {
+    guard !changed, let current = Self.capture(), !changed, current.pid == pid,
+      CFEqual(current.window, window), CFEqual(current.field, field),
+      matchesDictationSelection(selection, current.selection, after: inserted)
+    else { return nil }
+    return current
+  }
+
+  func insert(
+    _ text: String, using service: TextInsertionService,
+    completion: @escaping (TextInsertionService.Result) -> Void
+  ) {
+    service.insert(text, target: self, completion: completion)
+  }
 
   static func capture() -> FocusedTarget? {
     guard PermissionManager.accessibility, !IsSecureEventInputEnabled(),

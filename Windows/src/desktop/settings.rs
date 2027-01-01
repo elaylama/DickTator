@@ -1,5 +1,5 @@
 use super::wide;
-use crate::recognition::LANGUAGES;
+use crate::recognition::{SPEECH_LANGUAGES, speech_index};
 use std::ptr;
 use windows_sys::Win32::{
     Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
@@ -46,6 +46,7 @@ fn set(path: &str, name: &str, text: &str) -> bool {
     }
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub struct Settings {
     pub language: usize,
     pub key: usize,
@@ -58,10 +59,7 @@ impl Settings {
         let lang = get(PREFS, "Language");
         let key = get(PREFS, "Shortcut");
         Self {
-            language: LANGUAGES
-                .iter()
-                .position(|s| Some(*s) == lang.as_deref())
-                .unwrap_or_default(),
+            language: speech_index(lang.as_deref()),
             key: KEYS
                 .iter()
                 .position(|k| Some(k.0) == key.as_deref())
@@ -72,7 +70,7 @@ impl Settings {
     }
 
     pub fn save(&self) -> bool {
-        set(PREFS, "Language", LANGUAGES[self.language])
+        set(PREFS, "Language", SPEECH_LANGUAGES[self.language])
             && set(PREFS, "Shortcut", KEYS[self.key].0)
             && set(PREFS, "Microphone", &self.device)
             && set(
@@ -109,4 +107,11 @@ pub fn set_startup(enabled: bool) -> bool {
         )
     };
     status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND
+}
+
+pub fn read(key: &str) -> Option<String> {
+    get(PREFS, key)
+}
+pub fn write(key: &str, value: &str) {
+    let _ = set(PREFS, key, value);
 }

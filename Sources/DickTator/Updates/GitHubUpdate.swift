@@ -14,6 +14,15 @@ struct GitHubUpdate: Equatable, Sendable {
   let size: Int64
   let sha256: String
 
+  static var installed: String {
+    let info = Bundle.main.infoDictionary
+    guard let version = info?["CFBundleShortVersionString"] as? String else { return "" }
+    if let build = info?["DickTatorPreview"] as? Int, build > 0 {
+      return "\(version)-preview.\(build)"
+    }
+    return version
+  }
+
   private struct Release: Decodable {
     let tag_name: String
     let draft, prerelease: Bool
@@ -43,7 +52,18 @@ struct GitHubUpdate: Equatable, Sendable {
       !release.draft, !release.prerelease, release.tag_name.first == "v"
     else { throw UpdateError.invalidRelease }
     let version = String(release.tag_name.dropFirst())
-    guard try components(current).lexicographicallyPrecedes(components(version)) else { return nil }
+    // Only the local build can be a preview. Remote artifacts still need a
+    // strictly numeric stable release tag from the upstream repository.
+    let installed = current.components(separatedBy: "-preview.")
+    let preview = installed.count == 2
+    if preview {
+      guard let n = Int(installed[1]), n > 0, String(n) == installed[1] else {
+        throw UpdateError.invalidRelease
+      }
+    } else if installed.count != 1 { throw UpdateError.invalidRelease }
+    let local = try components(installed[0])
+    let offered = try components(version)
+    guard local.lexicographicallyPrecedes(offered) || (preview && offered == local) else { return nil }
 
     let url = releases.appending(path: "download/v\(version)/DickTator.dmg")
     let images = release.assets.filter { $0.name == "DickTator.dmg" }

@@ -1,15 +1,24 @@
 //! Streaming speech and transcript rules shared by the two desktop clients.
 #[cfg(feature = "c-api")]
 mod ffi;
+pub mod language;
+mod level;
+pub mod messages;
+pub mod studio;
+pub mod translation;
+mod weights;
 
 use std::time::Instant;
 use tinyasr::{Event, Options, Session, Word};
 pub use tinyasr::{Files, Models, SAMPLE_RATE};
 
 pub const LANGUAGES: [&str; 2] = ["ru", "en"];
+const PRIME_MS: u64 = 200;
+const PRIMING: &[f32] = &[0.; SAMPLE_RATE as usize * PRIME_MS as usize / 1000];
 
 pub struct Decoder<'a> {
     session: Session<'a>,
+    level: level::Level<'a>,
     transcript: Transcript,
 }
 
@@ -30,19 +39,36 @@ impl<'a> Decoder<'a> {
         let mut session = Session::new(models, language, options)?;
         // Use 200 ms of leading silence on both platforms. Never pre-record.
         if prime {
-            session.push(&[0.0; 3200]);
+            session.push(PRIMING);
         }
         Ok(Self {
             session,
+            level: level::Level::new(models),
             transcript: Transcript::default(),
         })
     }
 
     pub fn push(&mut self, pcm: &[f32]) -> Option<String> {
+        let mut preview = None;
+        let Ok(()) = self.level.push(pcm, |block| {
+            if let Some(draft) = self.transcript.apply(self.session.push(block)) {
+                preview = Some(draft);
+            }
+            Ok::<_, std::convert::Infallible>(())
+        });
+        preview
+    }
+
+    // Auto has already conditioned the samples before language selection.
+    fn push_ready(&mut self, pcm: &[f32]) -> Option<String> {
         self.transcript.apply(self.session.push(pcm))
     }
 
     pub fn finish(mut self) -> String {
+        let tail = self.level.finish();
+        if !tail.is_empty() {
+            self.push_ready(&tail);
+        }
         self.transcript.apply(self.session.finish());
         self.transcript.committed
     }
@@ -147,6 +173,28 @@ mod tests {
         assert_eq!(t.committed, "Четыре");
         t.apply(vec![Event::Replace(vec![word("Пять.", 0.0)])]);
         assert_eq!(t.committed, "Пять.");
+    }
+
+    #[test]
+    fn an_empty_partial_retracts_only_uncommitted_words() {
+        let mut transcript = Transcript::default();
+        let empty = || Event::Partial {
+            open: vec![],
+            tail: vec![],
+        };
+        assert_eq!(
+            transcript
+                .apply(vec![Event::Partial {
+                    open: vec![],
+                    tail: vec![word("Yes", 0.)],
+                }])
+                .as_deref(),
+            Some("Yes")
+        );
+        assert!(transcript.apply(vec![]).is_none());
+        assert_eq!(transcript.apply(vec![empty()]).as_deref(), Some(""));
+        transcript.apply(vec![Event::Commit(vec![word("Да.", 1.)])]);
+        assert_eq!(transcript.apply(vec![empty()]).as_deref(), Some("Да."));
     }
 
     #[test]

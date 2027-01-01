@@ -27,9 +27,18 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 cp "$bin/DickTator" "$contents/MacOS/"
 strip -x "$contents/MacOS/DickTator"
 cp Resources/Info.plist "$contents/"
+for locale in ru en; do
+    plutil -lint "Resources/$locale.lproj/InfoPlist.strings"
+    cp -R "Resources/$locale.lproj" "$contents/Resources/"
+done
 mkdir -p "$contents/Resources/"{Models,Licenses}
-cp .build/Models/{en-ru-uk.tzf,silero_vad.onnx} "$contents/Resources/Models/"
-cp Resources/Licenses/{NOTICE,Silero-MIT,TinyASR-Apache-2.0}.txt "$contents/Resources/Licenses/"
+cp .build/Models/{en-ru-uk.tzf,silero_vad.onnx,tinylid.bin} "$contents/Resources/Models/"
+mkdir -p "$contents/Resources/Translations"
+while read -r name _; do
+    cp "Vendor/Models/$name.zst" "$contents/Resources/Translations/"
+done < Resources/Translations.lock
+cp Resources/Licenses/*.txt "$contents/Resources/Licenses/"
+cp Resources/Translations.lock "$contents/Resources/Licenses/"
 for asset in DickTator.icns MenuTemplate.png MenuTemplate@2x.png; do
     cp "$artwork/$asset" "$contents/Resources/$asset"
     cmp "$artwork/$asset" "$contents/Resources/$asset"

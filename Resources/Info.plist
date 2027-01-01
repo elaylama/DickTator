@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key><string>ru</string>
-    <key>CFBundleLocalizations</key><array><string>ru</string></array>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
     <key>CFBundleDisplayName</key><string>DickTator</string>
     <key>CFBundleName</key><string>DickTator</string>
     <key>CFBundleExecutable</key><string>DickTator</string>
@@ -11,13 +11,34 @@
     <key>CFBundleIconFile</key><string>DickTator.icns</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.4</string>
-    <key>CFBundleVersion</key><string>6</string>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>ru.elaylama.dicktator.project</string>
+            <key>UTTypeDescription</key><string>Проект DickTator</string>
+            <key>UTTypeConformsTo</key><array><string>public.json</string><string>public.content</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>dicktator</string></array></dict>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Проект DickTator</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSItemContentTypes</key><array><string>ru.elaylama.dicktator.project</string></array>
+        </dict>
+    </array>
+    <key>CFBundleShortVersionString</key><string>0.5.0</string>
+    <key>DickTatorPreview</key><integer>2</integer>
+    <key>CFBundleVersion</key><string>8</string>
     <key>LSFileQuarantineEnabled</key><true/>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
-    <key>NSMicrophoneUsageDescription</key><string>DickTator слушает микрофон, пока ты удерживаешь клавишу диктовки. Речь обрабатывается на этом Mac.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Микрофон нужен для диктовки, записи и субтитров, когда ты его выбираешь. Обработка идёт на этом Mac.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Для записи и субтитров DickTator получает звук выбранных приложений или всего Mac. Обработка идёт на этом Mac.</string>
 </dict>
 </plist>

@@ -5,6 +5,10 @@ final class TextInsertionService {
   enum Result { case inserted, manual, verify }
   private var transaction: PasteTransaction?
 
+  static func allowsPaste(_ flags: CGEventFlags) -> Bool {
+    flags.intersection([.maskAlternate, .maskControl, .maskShift, .maskCommand]).isEmpty
+  }
+
   func insert(_ text: String, target: FocusedTarget?, completion: @escaping (Result) -> Void) {
     guard let target, target.valid(), !text.isEmpty, transaction == nil else {
       completion(.manual)
@@ -25,7 +29,9 @@ final class TextInsertionService {
       return
     case .unavailable: break
     }
-    guard target.valid(),
+    // A second held shortcut can overlap the first result. Avoid even a
+    // temporary clipboard write if Cmd+V cannot be sent safely.
+    guard Self.allowsPaste(CGEventSource.flagsState(.combinedSessionState)), target.valid(),
       let source = CGEventSource(stateID: .privateState),
       let down = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
       let up = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: false),
@@ -35,8 +41,7 @@ final class TextInsertionService {
       return
     }
     guard target.valid(), temporary.active,
-      CGEventSource.flagsState(.combinedSessionState)
-        .intersection([.maskAlternate, .maskControl, .maskShift, .maskCommand]).isEmpty
+      Self.allowsPaste(CGEventSource.flagsState(.combinedSessionState))
     else {
       temporary.restore()
       completion(.manual)

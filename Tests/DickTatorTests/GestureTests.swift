@@ -5,6 +5,14 @@ import XCTest
 @testable import DickTator
 
 final class GestureTests: XCTestCase {
+  func testHeldModifiersBlockClipboardFallback() {
+    XCTAssertTrue(TextInsertionService.allowsPaste([]))
+    XCTAssertTrue(TextInsertionService.allowsPaste(.maskAlphaShift))
+    for flag in [CGEventFlags.maskAlternate, .maskControl, .maskShift, .maskCommand] {
+      XCTAssertFalse(TextInsertionService.allowsPaste(flag))
+    }
+  }
+
   func testModifierSides() {
     for (flag, bits, key) in [
       (NSEvent.ModifierFlags.option, UInt(0x20), UInt16(58)), (.option, 0x40, 61),

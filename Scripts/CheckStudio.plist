@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>ru.elaylama.dicktator.check-studio</string>
+  <key>CFBundleName</key><string>DickTator Studio Check</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Проверка записи двух тестовых сигналов DickTator из собственных процессов.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Проверка микрофона вместе с двумя тестовыми источниками звука. Временные дорожки удаляются после проверки.</string>
+</dict>
+</plist>

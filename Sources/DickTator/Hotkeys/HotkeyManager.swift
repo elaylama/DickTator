@@ -10,6 +10,14 @@ final class HotkeyManager {
   var onAction: (KeyGesture.Action) -> Bool = { _ in false }
 
   init(_ settings: SettingsStore) { self.settings = settings }
+  private var currentFlags: NSEvent.ModifierFlags {
+    NSEvent.ModifierFlags(rawValue: UInt(CGEventSource.flagsState(.combinedSessionState).rawValue))
+  }
+  // Do not rely on the last flagsChanged event when a release can be queued
+  // behind a model load or an Accessibility call.
+  var shortcutHeld: Bool {
+    gesture.held && settings.shortcut.matches(Self.pressed(currentFlags))
+  }
   func install() {
     uninstall()
     modifiers = monitors(.flagsChanged) { [weak self] event in
@@ -44,8 +52,7 @@ final class HotkeyManager {
           self.interrupt()
           return
         }
-        let current = NSEvent.ModifierFlags(
-          rawValue: UInt(CGEventSource.flagsState(.combinedSessionState).rawValue))
+        let current = self.currentFlags
         if !self.settings.shortcut.matches(Self.pressed(current)) {
           // A release may be lost at a Space transition or when a keyboard disconnects.
           self.flags(current)

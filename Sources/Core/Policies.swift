@@ -54,10 +54,10 @@ public enum Shortcut: String, CaseIterable {
   case rightOption, leftOption, rightControl, rightCommand, controlOption, commandShift
   public var title: String {
     switch self {
-    case .rightOption: return "Правый ⌥"
-    case .leftOption: return "Левый ⌥"
-    case .rightControl: return "Правый ⌃"
-    case .rightCommand: return "Правый ⌘"
+    case .rightOption: return tr("Правый ⌥", "Right ⌥")
+    case .leftOption: return tr("Левый ⌥", "Left ⌥")
+    case .rightControl: return tr("Правый ⌃", "Right ⌃")
+    case .rightCommand: return tr("Правый ⌘", "Right ⌘")
     case .controlOption: return "⌃ + ⌥"
     case .commandShift: return "⌘ + ⇧"
     }

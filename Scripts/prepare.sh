@@ -23,7 +23,16 @@ model() {
         model "$name" "$archive_sha" "$model_sha"
     done
 } < Resources/Models.lock
-cargo build --manifest-path Shared/Cargo.toml --release --locked --offline --features c-api --target aarch64-apple-darwin
+while read -r name sha _ _ location; do
+    asset="Vendor/Models/$name.zst"
+    if ! echo "$sha  $asset" | shasum -a 256 -c - >/dev/null 2>&1; then
+        curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            "https://firefox-settings-attachments.cdn.mozilla.net/$location" -o "$asset.part"
+        echo "$sha  $asset.part" | shasum -a 256 -c -
+        mv "$asset.part" "$asset"
+    fi
+done < Resources/Translations.lock
+cargo build --manifest-path Shared/Cargo.toml --release --locked --features c-api --target aarch64-apple-darwin
 library="Shared/target/aarch64-apple-darwin/release/libdicktator_core.a"
 if ! cmp -s "$library" Vendor/lib/libdicktator_core.a; then
     cp "$library" Vendor/lib/

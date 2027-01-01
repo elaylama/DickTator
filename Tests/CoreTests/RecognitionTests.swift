@@ -16,6 +16,33 @@ final class RecognitionTests: XCTestCase {
     }
   }
 
+  func testAutomaticDetectionIsLazyAndSilentWithoutSpeech() throws {
+    let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".build/Models")
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    for name in ["en-ru-uk.tzf", "silero_vad.onnx"] {
+      try FileManager.default.createSymbolicLink(
+        at: directory.appendingPathComponent(name), withDestinationURL: source.appendingPathComponent(name))
+    }
+    let engine = try TinyASREngine(directory: directory)
+    XCTAssertThrowsError(try engine.makeSession(language: .automatic))
+    for language in Language.explicit {
+      XCTAssertEqual(try engine.makeSession(language: language).finish(), "")
+    }
+    let lid = directory.appendingPathComponent("tinylid.bin")
+    try Data([0, 1, 2]).write(to: lid)
+    XCTAssertThrowsError(try engine.makeSession(language: .automatic))
+    try FileManager.default.removeItem(at: lid)
+    try FileManager.default.copyItem(at: source.appendingPathComponent("tinylid.bin"), to: lid)
+    let session = try engine.makeSession(language: .automatic)
+    XCTAssertNil(session.detectedLanguage)
+    _ = try session.push(Array(repeating: 0, count: 32_000))
+    XCTAssertEqual(try session.finish(), "")
+    XCTAssertNil(session.detectedLanguage)
+  }
+
   func testDisabledOrDamagedModel() throws {
     let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)

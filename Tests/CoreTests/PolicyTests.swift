@@ -70,7 +70,12 @@ final class PolicyTests: XCTestCase {
     XCTAssertTrue(InsertionPolicy.restore(owned: 9, current: 9))
     XCTAssertEqual(InsertionPolicy.safeText("a\r\nb\tc\u{1b}d\u{2028}e\u{0}"), "a b c d e")
   }
-  func testLanguages() { XCTAssertEqual(Language.allCases.map(\.rawValue), ["ru", "en"]) }
+  func testLanguages() {
+    XCTAssertEqual(Language.explicit.map(\.rawValue), ["ru", "en"])
+    XCTAssertEqual(Language.allCases.map(\.rawValue), ["auto", "ru", "en"])
+    XCTAssertEqual(Language.automatic.shortName, tr("Авто", "Auto"))
+    XCTAssertNil(Language(rawValue: "de"))
+  }
 
   func testConfirmationAfterFocusNotificationRequiresBothSignals() {
     let replaced = NSRange(location: 5, length: 4)

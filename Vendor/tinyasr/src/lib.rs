@@ -1,5 +1,7 @@
 //! Whole on-device speech recognition with no dependencies: microphone audio in, words with times out.
 //!
+//! DickTator exposes the existing VAD and executor for per-track language detection.
+//!
 //! Two ways to recognize:
 //!
 //! - [`Session`]: live audio. A streaming pass (Zipformer2 transducer) gives text as you speak; the open
@@ -153,7 +155,22 @@ pub struct Models {
     exec: Option<alloc::sync::Arc<par::Exec>>,
 }
 
+#[cfg(feature = "std")]
+std::thread_local! {
+    static SERIAL_INFERENCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl Models {
+    /// The same read-only VAD as the recognizer. Keep a separate VadState for every stream.
+    pub fn voice_activity(&self) -> &Vad {
+        &self.vad
+    }
+
+    /// Identify a speech window on the recognition executor, without starting another thread pool.
+    pub fn language_probabilities(&self, model: &lid::Model, voice: &[f32]) -> Vec<f32> {
+        self.with_threads(|| model.predict(voice, lid::Mode::Fast))
+    }
+
     pub fn load(f: Files) -> Result<Models, &'static str> {
         Ok(Models {
             asr: crate::model::Model::from_bytes(f.asr)?,
@@ -215,10 +232,24 @@ impl Models {
         self.exec = (threads > 1).then(|| alloc::sync::Arc::new(par::Exec::Host(alloc::boxed::Box::new(f), threads)));
     }
 
+    /// DickTator: independent live tracks already run in parallel. Keep the
+    /// model's own pool available to other callers without duplicating weights.
+    #[cfg(feature = "std")]
+    pub fn on_current_thread<R>(body: impl FnOnce() -> R) -> R {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SERIAL_INFERENCE.set(self.0);
+            }
+        }
+        let _restore = Restore(SERIAL_INFERENCE.replace(true));
+        body()
+    }
+
     /// Runs `body` with this instance's threads.
     fn with_threads<R>(&self, body: impl FnOnce() -> R) -> R {
         #[cfg(feature = "std")]
-        let r = par::enter(self.exec.as_ref(), body);
+        let r = par::enter(self.exec.as_ref().filter(|_| !SERIAL_INFERENCE.get()), body);
         #[cfg(not(feature = "std"))]
         let r = body();
         pool::clear(); // the pass's temporary buffers
@@ -276,6 +307,19 @@ impl Default for Options {
 #[cfg(test)]
 mod tests {
     use super::one_lang;
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn serial_model_scope_is_nested_and_local_to_the_current_thread() {
+        use super::{SERIAL_INFERENCE, Models};
+        assert!(!SERIAL_INFERENCE.get());
+        Models::on_current_thread(|| {
+            Models::on_current_thread(|| assert!(SERIAL_INFERENCE.get()));
+            assert!(SERIAL_INFERENCE.get());
+            assert!(!std::thread::spawn(|| SERIAL_INFERENCE.get()).join().unwrap());
+        });
+        assert!(!SERIAL_INFERENCE.get());
+    }
 
     #[test]
     fn exactly_one_language() {

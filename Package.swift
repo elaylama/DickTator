@@ -16,7 +16,7 @@ let package = Package(
         .unsafeFlags(["-L", root.appendingPathComponent("Vendor/lib").path]),
         .linkedLibrary("dicktator_core"),
       ]),
-    .executableTarget(name: "DickTator", dependencies: ["Core", "AudioFIFO"]),
+    .executableTarget(name: "DickTator", dependencies: ["Core", "AudioFIFO", "CTinyASR"]),
     .executableTarget(name: "Measure", dependencies: ["Core"]),
     .testTarget(name: "CoreTests", dependencies: ["Core", "AudioFIFO"]),
     .testTarget(name: "DickTatorTests", dependencies: ["DickTator", "Core"]),

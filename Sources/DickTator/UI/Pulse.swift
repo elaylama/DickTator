@@ -1,4 +1,5 @@
 import AppKit
+import Core
 import SwiftUI
 
 enum PulseArt {
@@ -32,7 +33,7 @@ enum PulseArt {
 }
 
 extension Color {
-  fileprivate init(rgb: Int) {
+  init(rgb: Int) {
     self.init(
       .sRGB, red: Double((rgb >> 16) & 255) / 255,
       green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
@@ -43,13 +44,13 @@ struct PulsePalette {
   let dark: Bool
   init(_ scheme: ColorScheme) { dark = scheme == .dark }
   // The icon's mint is too light for text against a light window.
-  var accent: Color { Color(rgb: dark ? 0xFF8DA8 : 0xB51451) }
-  var mint: Color { Color(rgb: dark ? 0x70FFDE : 0x006858) }
-  var warning: Color { Color(rgb: dark ? 0xFFD08C : 0x934400) }
-  var ink: Color { Color(rgb: dark ? 0xFCFAFF : 0x211933) }
-  var secondary: Color { Color(rgb: dark ? 0xCBC6D9 : 0x60596F) }
-  var surface: Color { Color(rgb: dark ? 0x201D2E : 0xFBFAFE) }
-  var field: Color { Color(rgb: dark ? 0x151321 : 0xFFFFFF) }
+  var accent: Color { Color(rgb: dark ? 0xFF99BB : 0xAA124E) }
+  var mint: Color { Color(rgb: dark ? 0x78F3D8 : 0x006356) }
+  var warning: Color { Color(rgb: dark ? 0xFFD08C : 0x843900) }
+  var ink: Color { Color(rgb: dark ? 0xF9F9FF : 0x191A30) }
+  var secondary: Color { Color(rgb: dark ? 0xC1C6DC : 0x52546D) }
+  var surface: Color { Color(rgb: dark ? 0x101324 : 0xEFF2FC) }
+  var field: Color { Color(rgb: dark ? 0x1E2134 : 0xFFFFFF) }
   var onAccent: Color { Color(rgb: dark ? 0x211933 : 0xFFFFFF) }
   static let window = NSColor(name: nil) { appearance in
     let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -58,29 +59,30 @@ struct PulsePalette {
 }
 
 enum PulseStatus {
-  case loading, permissions, ready, listening, processing, manual, verify, noSpeech, microphoneError,
-    modelError
+  case loading, permissions, ready, connecting, listening, processing, manual, verify, noSpeech,
+    microphoneError, modelError
 
-  var busy: Bool { self == .listening || self == .processing }
+  var busy: Bool { self == .connecting || self == .listening || self == .processing }
   var title: String {
     switch self {
-    case .loading: return "Загружаю модель…"
-    case .permissions: return "Нужны разрешения"
-    case .ready: return "Готов к диктовке"
-    case .listening: return "Слушаю"
-    case .processing: return "Обрабатываю…"
-    case .manual: return "Текст готов"
-    case .verify: return "Проверь вставку"
-    case .noSpeech: return "Не слышу речи"
-    case .microphoneError: return "Проверь микрофон"
-    case .modelError: return "Не удалось загрузить модель"
+    case .loading: return tr("Загружаю модель…", "Loading model…")
+    case .permissions: return tr("Нужны разрешения", "Permissions required")
+    case .ready: return tr("Готов к диктовке", "Ready to dictate")
+    case .connecting: return tr("Подключаю…", "Connecting…")
+    case .listening: return tr("Слушаю", "Listening")
+    case .processing: return tr("Обрабатываю…", "Processing…")
+    case .manual: return tr("Текст готов", "Text ready")
+    case .verify: return tr("Проверь вставку", "Check pasted text")
+    case .noSpeech: return tr("Не слышу речи", "No speech detected")
+    case .microphoneError: return tr("Проверь микрофон", "Check microphone")
+    case .modelError: return tr("Не удалось загрузить модель", "Couldn’t load model")
     }
   }
   func color(_ palette: PulsePalette) -> Color {
     switch self {
     case .permissions, .verify, .noSpeech, .microphoneError, .modelError: return palette.warning
     case .ready, .manual: return palette.mint
-    case .listening, .processing: return palette.accent
+    case .connecting, .listening, .processing: return palette.accent
     case .loading: return palette.secondary
     }
   }
@@ -110,37 +112,39 @@ struct PulseButtonFace: ViewModifier {
   @Environment(\.isEnabled) private var enabled
   @Environment(\.colorSchemeContrast) private var contrast
 
+  @Environment(\.accessibilityReduceMotion) private var still
+
   func body(content: Content) -> some View {
-    let palette = PulsePalette(scheme)
-    let shape = RoundedRectangle(cornerRadius: compact ? 7 : 9, style: .continuous)
-    let strength = (pressed ? 0.17 : hovering ? 0.12 : 0.065) * (palette.dark ? 0.66 : 1)
-    return
-      content
+    let p = PulsePalette(scheme)
+    let h: CGFloat = compact ? 28 : 34
+    let shape = Capsule()
+    let ink = enabled ? (primary ? p.onAccent : p.accent) : p.secondary
+    let tint = enabled && primary ? p.accent : p.field
+    let strength = pressed ? 0.11 : hovering ? 0.065 : 0
+    content
       .font(.system(size: compact ? 12 : 13, weight: .semibold))
       .lineLimit(1)
-      .padding(.horizontal, compact ? 10 : 14)
-      .frame(minWidth: compact ? 0 : 104, minHeight: compact ? 26 : primary ? 34 : 30)
-      .foregroundStyle(enabled ? (primary ? palette.onAccent : palette.accent) : palette.secondary)
+      .padding(.horizontal, compact ? 11 : 15)
+      .frame(minWidth: compact ? 0 : 104, minHeight: h)
+      .foregroundStyle(ink)
       .background {
+        shape.fill(tint.opacity(primary && enabled ? 0.97 : 0.67))
         if enabled {
-          shape.fill(primary ? palette.accent : palette.accent.opacity(strength))
-          if primary && (pressed || hovering) {
-            shape.fill((palette.dark ? Color.white : Color.black).opacity(pressed ? 0.19 : 0.09))
-          }
+          shape.fill((primary ? (p.dark ? .white : Color.black) : p.accent).opacity(strength))
         } else {
-          shape.fill(palette.secondary.opacity(0.13))
+          shape.fill(p.secondary.opacity(0.1))
         }
       }
+      .studioGlass(h / 2, interactive: enabled, tint: primary && enabled ? tint : nil)
       .overlay {
-        if contrast == .increased || (!primary && enabled) {
-          shape.strokeBorder(
-            enabled ? palette.accent : palette.secondary,
-            lineWidth: contrast == .increased ? 2 : 1
-          )
-          .opacity(contrast == .increased || hovering ? 1 : 0.45)
+        if hovering && enabled && !primary {
+          shape.strokeBorder(p.accent.opacity(0.38)).allowsHitTesting(false)
         }
       }
       .contentShape(shape)
+      .scaleEffect(pressed && !still ? 0.96 : 1)
+      .animation(still ? nil : .snappy(duration: 0.14), value: pressed)
+      .animation(still ? nil : .easeOut(duration: 0.1), value: hovering)
   }
 }
 

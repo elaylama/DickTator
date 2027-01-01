@@ -5,7 +5,7 @@
 //! model's languages (now: 78 languages + `other`; v15: 58 + yue + `other`; v12: 15 + `other`; v7: 125 +
 //! `nospeech`), weights
 //! stored as 4-bit integers with one fp16 scale per 32 weights (~4.4 MB file).
-//! Weights are dequantized to f32 on load (~31 MB RAM).
+//! DickTator packs compatible INT4 weights directly into the same matrix layout used by the recognizer.
 //!
 //! `no_std` + `alloc` without the default `std` feature; no I/O, no internal threads unless the host
 //! allows them (`Model::set_threads`, std only) and asks for them (`Model::predict_parallel`).
@@ -169,19 +169,7 @@ impl<'a> Reader<'a> {
                     .collect();
                 let packed = self.take(n / 2)?;
                 if cols % group == 0 && group % 16 == 0 {
-                    let gpr = cols / group;
-                    let q = Quant::new(
-                        rows,
-                        cols,
-                        group,
-                        true,
-                        |j, kk| {
-                            let i = j * cols + kk;
-                            let b = packed[i / 2];
-                            (if i % 2 == 0 { b & 15 } else { b >> 4 }) as i8 - 8
-                        },
-                        |j, c| scales[j * gpr + c],
-                    );
+                    let q = Quant::from_tzf(rows, cols, group, true, packed, &scales);
                     Ok(Weight::Int(q))
                 } else {
                     let data: Vec<f32> = (0..n).map(|i| (((packed[i / 2] >> (4 * (i % 2))) & 15) as f32 - 8.0) * scales[i / group]).collect();
@@ -240,34 +228,12 @@ impl<'a> Reader<'a> {
         }
         bias[2 * d..].copy_from_slice(&v_b);
         let w = if k0 == 1 && k1 == 1 && k2 == 1 && g0 == g1 && g0 == g2 && d % g0 == 0 && g0 % 16 == 0 {
-            let gpr = d / g0;
-            let q = Quant::new(
-                3 * d,
-                d,
-                g0,
-                true,
-                |j, kk| {
-                    let (pk, jj) = if j < d {
-                        (p0, j)
-                    } else if j < 2 * d {
-                        (p1, j - d)
-                    } else {
-                        (p2, j - 2 * d)
-                    };
-                    let i = jj * d + kk;
-                    let b = pk[i / 2];
-                    (if i % 2 == 0 { b & 15 } else { b >> 4 }) as i8 - 8
-                },
-                |j, c| {
-                    if j < d {
-                        s0[j * gpr + c]
-                    } else if j < 2 * d {
-                        s1[(j - d) * gpr + c]
-                    } else {
-                        s2[(j - 2 * d) * gpr + c]
-                    }
-                },
-            );
+            // Fuse complete rows in Q, K, V order. The Q scales already include q_scale.
+            let codes = [p0, p1, p2].concat();
+            s0.reserve(s1.len() + s2.len());
+            s0.extend_from_slice(&s1);
+            s0.extend_from_slice(&s2);
+            let q = Quant::from_tzf(3 * d, d, g0, true, &codes, &s0);
             Weight::Int(q)
         } else {
             let n = d * d;

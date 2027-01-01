@@ -1,12 +1,22 @@
-DickTator 0.4
+DickTator 0.5.0-preview.2
 Copyright 2026 ElayLama
 https://github.com/elaylama/DickTator
 Licensed under the Apache License, Version 2.0.
 The full license text is included in TinyASR-Apache-2.0.txt.
 
 TinyASR · dkaraush / Telegram Messenger — Apache License 2.0
+DickTator modifies TinyASR to retry empty voiced file segments with the
+standard full-context pass (file.rs, session.rs) and to pack integer TZF
+rows directly at load time (model.rs, kernels.rs). Language identification
+shares the existing voice activity model and worker pool (lib.rs). TinyLID
+uses the same direct packing for compatible INT4 layers (lid/mod.rs).
+The recognizer shares acoustic feature tables (fbank.rs, model.rs),
+limits silent history, reuses matching full passes and reconciles
+streaming and final results for short turns (session.rs). Independent
+tracks can use dedicated workers (lib.rs). Model weights are unchanged.
 https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84
 https://huggingface.co/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+Spoken language identification uses the TinyLID model (tinylid.bin).
 Speech model en-ru-uk.tzf. Training attribution as supplied by upstream:
 YODAS v3 (ESPnet, CC BY 3.0) https://huggingface.co/datasets/espnet/yodas3
 https://creativecommons.org/licenses/by/3.0/
